@@ -20,10 +20,10 @@ extension CargoCoordinator {
         let unavailable = CargoRemoteAPIError.commandFailed("Cargo could not load the episodes. Check TMDB and try again.")
         guard let tmdbID = title.tmdbID ?? title.imdbID.flatMap({ state.metadata[$0]?.tmdbID }) else { throw unavailable }
         let controller = CargoRemoteController(coordinator: self)
-        let seasons = try await controller.imdbLiteTitle(for: .tmdb(.tv, tmdbID)).seasonSummaries ?? []
+        let seasons = try await controller.imdbLiteTitle(for: .tmdb(.tv, tmdbID), mustBeFresh: true).seasonSummaries ?? []
         var result: [CargoPersonalEpisode] = []
         for season in seasons where season.seasonNumber > 0 {
-            result += try await controller.imdbLiteSeason(tmdbID: tmdbID, season: season.seasonNumber).episodes
+            result += try await controller.imdbLiteSeason(tmdbID: tmdbID, season: season.seasonNumber, mustBeFresh: true).episodes
                 .filter(\.isAired)
                 .map { CargoPersonalEpisode(season: $0.seasonNumber, episode: $0.episodeNumber, name: String($0.title.prefix(300))) }
         }

@@ -22,7 +22,8 @@ struct CargoIMDbPageKind<Answer: CargoIMDbPageAnswer> {
 }
 
 /// Reads one kind of IMDb page per title, and caches the answer on disk per IMDb ID: 7 days for a read
-/// with content, 1 hour for a failure. Concurrent requests for the same title share one load.
+/// with content, 1 hour for a failure. An older answer with content still serves at once, and the service
+/// reads the page again in the background. Concurrent requests for the same title share one load.
 /// A failure never throws: the answer has no content and a reason, and the reason goes to the log.
 @MainActor
 final class CargoIMDbPageService<Answer: CargoIMDbPageAnswer> {
@@ -44,8 +45,24 @@ final class CargoIMDbPageService<Answer: CargoIMDbPageAnswer> {
 
     /// The answer for a title. `refresh` skips the cache.
     func answer(imdbID: String, refresh: Bool = false) async -> Answer {
-        if !refresh, let cached = cached(imdbID: imdbID) { return cached }
-        if let running = inFlight[imdbID] { return await running.value }
+        if !refresh, let saved = saved(imdbID: imdbID) {
+            if isFresh(saved) { return saved }
+            if saved.reason == nil {
+                _ = load(imdbID: imdbID)
+                return saved
+            }
+        }
+        return await load(imdbID: imdbID).value
+    }
+
+    /// True when no answer exists, or the last read failed more than a day ago.
+    func needsPreload(imdbID: String) -> Bool {
+        guard let saved = saved(imdbID: imdbID) else { return true }
+        return saved.reason != nil && Date().timeIntervalSince(saved.fetchedAt) > CargoTitlePreloadBudget.retryAfter
+    }
+
+    private func load(imdbID: String) -> Task<Answer, Never> {
+        if let running = inFlight[imdbID] { return running }
         // The service lives as long as the resident, so the task holds it strongly.
         let task = Task { @MainActor () -> Answer in
             let kind = self.kind
@@ -59,12 +76,15 @@ final class CargoIMDbPageService<Answer: CargoIMDbPageAnswer> {
             case .value(let answer): result = answer
             case .failed(let reason): result = kind.failure(imdbID, source, reason)
             }
-            self.store(result)
+            // A failed refresh keeps the older answer with content.
+            if result.reason == nil || self.saved(imdbID: imdbID)?.reason != nil || self.saved(imdbID: imdbID) == nil {
+                self.store(result)
+            }
             self.inFlight[imdbID] = nil
             return result
         }
         inFlight[imdbID] = task
-        return await task.value
+        return task
     }
 
     // MARK: Cache
@@ -73,11 +93,14 @@ final class CargoIMDbPageService<Answer: CargoIMDbPageAnswer> {
         directory.appendingPathComponent("\(imdbID).json")
     }
 
-    private func cached(imdbID: String) -> Answer? {
-        guard let data = try? Data(contentsOf: fileURL(imdbID: imdbID)),
-              let saved = try? decoder.decode(Answer.self, from: data) else { return nil }
+    private func saved(imdbID: String) -> Answer? {
+        guard let data = try? Data(contentsOf: fileURL(imdbID: imdbID)) else { return nil }
+        return try? decoder.decode(Answer.self, from: data)
+    }
+
+    private func isFresh(_ saved: Answer) -> Bool {
         let lifetime = saved.reason == nil ? CargoIMDbPageCache.hitLifetime : CargoIMDbPageCache.failureLifetime
-        return Date().timeIntervalSince(saved.fetchedAt) < lifetime ? saved : nil
+        return Date().timeIntervalSince(saved.fetchedAt) < lifetime
     }
 
     private func store(_ answer: Answer) {

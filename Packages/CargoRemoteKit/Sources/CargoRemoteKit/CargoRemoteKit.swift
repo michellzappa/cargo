@@ -561,7 +561,7 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let runtimeMinutes: Int?
     public let seasons: Int?
     public let tmdbRating: Double?
-    public let imdbRating: Double?
+    public var imdbRating: Double?
     public let cast: [CargoIMDbLiteCastMember]
     public let directorOrCreator: [String]
     public let triviaURL: URL?
@@ -579,21 +579,21 @@ public struct CargoIMDbLiteTitle: Codable, Equatable, Sendable {
     public let originCountries: [String]?
     public let certification: String?
     public let voteCount: Int?
-    public let rottenTomatoes: Int?
-    public let metacritic: Int?
-    public let awards: String?
+    public var rottenTomatoes: Int?
+    public var metacritic: Int?
+    public var awards: String?
     public let networks: [String]?
     public let crew: [CargoIMDbLiteCastMember]?
     public let trailerURL: URL?
     public let watchProviders: [CargoIMDbLiteWatchProvider]?
-    public let recommendations: [CargoIMDbLiteSearchHit]?
+    public var recommendations: [CargoIMDbLiteSearchHit]?
     public let seasonSummaries: [CargoIMDbLiteSeasonSummary]?
     public let nextEpisodeToAir: CargoIMDbLiteEpisodeStub?
     public let lastEpisodeToAir: CargoIMDbLiteEpisodeStub?
     /// The TMDB clear logo (`CargoTitleLogo.pick`). Nil when TMDB has none in English or with no language.
     public let logoURL: String?
     /// The IMDb vote histogram and the Wikidata test results. Nil from an older resident.
-    public let enrichment: CargoTitleEnrichment?
+    public var enrichment: CargoTitleEnrichment?
 
     public init(
         tmdbID: Int,
@@ -1680,13 +1680,13 @@ public struct CargoRemoteEpisodeLedgerEntry: Codable, Equatable, Identifiable, S
 }
 
 public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
-    public let generatedAt: Date
-    public let lastUpdated: Date
+    public var generatedAt: Date
+    public var lastUpdated: Date
     public let putIO: CargoRemoteConnection
     public let chill: CargoRemoteConnection
     /// Present on residents that know about Apple TV playback. Optional so a
     /// newer client can still connect to an older resident.
-    public let appleTV: CargoRemoteConnection?
+    public var appleTV: CargoRemoteConnection?
     /// The YouTube key and tool check: connected when the key is set and the tools are found.
     /// Never holds the key. Optional so a newer client can still connect to an older resident.
     public var youtube: CargoRemoteConnection?
@@ -1694,7 +1694,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var downloadJobs: [CargoDownloadJob]?
     /// The followed YouTube channels (#248). Nil on older residents.
     public var youtubeFollows: [CargoYouTubeFollow]?
-    public let disk: CargoRemoteDiskUsage?
+    public var disk: CargoRemoteDiskUsage?
     public let remoteFolderID: Int
     public let remoteFolderName: String
     public let canGoBackRemoteFolder: Bool
@@ -2021,11 +2021,48 @@ public struct CargoRemoteEvent: Codable, Equatable, Sendable {
     public let revision: UInt64
     public let changed: Bool
     public let snapshot: CargoRemoteSnapshot?
+    /// Names one run of the resident. Revisions start at 0 in each run. Nil on older residents.
+    public var epoch: String?
+    /// What changed when only players or playback positions changed. The event then has no snapshot.
+    /// The resident sends it only to a client that sent the epoch. Nil on older residents.
+    public var live: CargoRemoteLiveUpdate?
 
-    public init(revision: UInt64, changed: Bool, snapshot: CargoRemoteSnapshot?) {
+    public init(
+        revision: UInt64, changed: Bool, snapshot: CargoRemoteSnapshot?, epoch: String? = nil,
+        live: CargoRemoteLiveUpdate? = nil
+    ) {
         self.revision = revision
         self.changed = changed
         self.snapshot = snapshot
+        self.epoch = epoch
+        self.live = live
+    }
+}
+
+/// The fields of a snapshot that change while something plays.
+public struct CargoRemoteLiveUpdate: Codable, Equatable, Sendable {
+    public let players: [CargoRemotePlayerState]
+    /// Every saved position. Nil when no position changed since the client's revision.
+    public let playbackProgress: [CargoRemotePlaybackProgress]?
+    public let lastUpdated: Date?
+
+    public init(
+        players: [CargoRemotePlayerState], playbackProgress: [CargoRemotePlaybackProgress]? = nil, lastUpdated: Date? = nil
+    ) {
+        self.players = players
+        self.playbackProgress = playbackProgress
+        self.lastUpdated = lastUpdated
+    }
+}
+
+extension CargoRemoteSnapshot {
+    /// This snapshot with the players and the positions of a small event.
+    public func applying(_ live: CargoRemoteLiveUpdate) -> CargoRemoteSnapshot {
+        var result = self
+        result.players = live.players
+        if let playbackProgress = live.playbackProgress { result.playbackProgress = playbackProgress }
+        if let lastUpdated = live.lastUpdated { result.lastUpdated = lastUpdated }
+        return result
     }
 }
 
@@ -2629,12 +2666,16 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
     /// Reads the event feed. With `wait` (whole seconds), a resident that knows the long poll holds
     /// the request until the revision moves or the time ends. An older resident ignores `wait` and
     /// answers at once. The request timeout grows with `wait`, so the hold never times out the call.
-    public func events(since: UInt64? = nil, wait: Int? = nil) async throws -> CargoRemoteEvent {
+    ///
+    /// Send `epoch` from the last event only while you hold a snapshot. The resident then answers a player or
+    /// position change with a small `live` update instead of a whole snapshot.
+    public func events(since: UInt64? = nil, wait: Int? = nil, epoch: String? = nil) async throws -> CargoRemoteEvent {
         var components = URLComponents(url: baseURL.appendingPathComponent("v1/events"), resolvingAgainstBaseURL: false)
         var items: [URLQueryItem] = []
         if let since { items.append(URLQueryItem(name: "since", value: String(since))) }
         let seconds = max(wait ?? 0, 0)
         if seconds > 0 { items.append(URLQueryItem(name: "wait", value: String(seconds))) }
+        if let epoch { items.append(URLQueryItem(name: "epoch", value: epoch)) }
         if !items.isEmpty { components?.queryItems = items }
         guard let url = components?.url else { throw ClientError.invalidResponse }
         return try await request(url: url, timeout: TimeInterval(seconds + 10))

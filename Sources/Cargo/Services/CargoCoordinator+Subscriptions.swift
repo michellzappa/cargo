@@ -352,25 +352,24 @@ extension CargoCoordinator {
         try await refreshSubscriptionSchedules(onlyIfMissing: onlyIfMissing)
     }
 
-    private static func tmdbAirDateHasPassed(_ value: String, now: Date) -> Bool {
+    private static let airDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .iso8601)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static func tmdbAirDateHasPassed(_ value: String, now: Date) -> Bool {
         guard isValidTMDBAirDate(value) else { return false }
         // TMDB air dates do not include airtime. Keep the episode scheduled for
         // the full air-date calendar day instead of treating midnight as air time.
-        return value < formatter.string(from: now)
+        return value < airDateFormatter.string(from: now)
     }
 
     private static func isValidTMDBAirDate(_ value: String) -> Bool {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .iso8601)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: value) != nil
+        airDateFormatter.date(from: value) != nil
     }
 
     @discardableResult

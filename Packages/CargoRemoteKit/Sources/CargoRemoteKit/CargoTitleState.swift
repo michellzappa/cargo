@@ -164,6 +164,52 @@ public struct CargoTitleState: Codable, Equatable, Sendable {
     }
 }
 
+/// Finds the refs of a list that match a title, by ID instead of by a scan.
+struct CargoTitleRefLookup: Sendable {
+    private struct Key: Hashable, Sendable {
+        let mediaType: CargoIMDbLiteMediaType
+        let id: String
+    }
+
+    private var refs: [CargoTitleRef] = []
+    private var positions: [Key: [Int]] = [:]
+
+    init(_ refs: [CargoTitleRef] = []) {
+        for ref in refs { append(ref) }
+    }
+
+    private static func keys(_ ref: CargoTitleRef) -> [Key] {
+        [ref.tmdbID.map { Key(mediaType: ref.mediaType, id: String($0)) },
+         ref.imdbID.map { Key(mediaType: ref.mediaType, id: $0) }].compactMap { $0 }
+    }
+
+    mutating func append(_ ref: CargoTitleRef) {
+        refs.append(ref)
+        for key in Self.keys(ref) { positions[key, default: []].append(refs.count - 1) }
+    }
+
+    /// Gives the ref at a position the IDs that `other` adds.
+    mutating func merge(_ other: CargoTitleRef, at position: Int) {
+        let old = Self.keys(refs[position])
+        refs[position] = refs[position].merging(other)
+        for key in Self.keys(refs[position]) where !old.contains(key) { positions[key, default: []].append(position) }
+    }
+
+    subscript(position: Int) -> CargoTitleRef { refs[position] }
+
+    /// The positions of every ref that matches, in list order.
+    func positions(matching ref: CargoTitleRef) -> [Int] {
+        let found = Self.keys(ref).compactMap { positions[$0] }
+        guard let first = found.first else { return [] }
+        let all = found.count == 1 ? first : Array(Set(first).union(found[1]))
+        return all.filter { refs[$0].matches(ref) }.sorted()
+    }
+
+    func contains(_ ref: CargoTitleRef) -> Bool {
+        Self.keys(ref).contains { key in positions[key]?.contains { refs[$0].matches(ref) } == true }
+    }
+}
+
 /// The inputs of title state, without the live transfer state. The resident builds one from its own state
 /// to filter lists. A snapshot builds one to serve states. The init resolves every source to a ref once,
 /// so a lookup compares small values only.
@@ -171,12 +217,18 @@ public struct CargoTitleStateIndex: Sendable {
     private let personalCatalog: CargoPersonalCatalog
     private let entries: [(ref: CargoTitleRef, entry: CargoPersonalMediaEntry)]
     private let events: [(ref: CargoTitleRef, date: Date)]
-    private let saved: [CargoTitleRef]
-    private let imported: [CargoTitleRef]
+    private let entryLookup: CargoTitleRefLookup
+    private let eventLookup: CargoTitleRefLookup
+    private let savedRows: [(ref: CargoTitleRef, item: CargoIMDbLiteBookmark)]
+    private let savedLookup: CargoTitleRefLookup
+    private let importedRows: [(ref: CargoTitleRef, item: CargoRemoteWatchlistItem)]
+    private let importedLookup: CargoTitleRefLookup
+    private let libraryLookup: CargoTitleRefLookup
+    private let seriesLookup: CargoTitleRefLookup
     private let library: [(ref: CargoTitleRef, id: String)]
-    private let followed: [CargoTitleRef]
+    private let followed: CargoTitleRefLookup
     private let progress: [CargoRemotePlaybackProgress]
-    private let identities: [CargoTitleRef]
+    private let identities: CargoTitleRefLookup
     private let libraryItems: [CargoRemoteLibraryItem]
     private let importedItems: [CargoRemoteWatchlistItem]
     private let savedItems: [CargoIMDbLiteBookmark]
@@ -219,39 +271,48 @@ public struct CargoTitleStateIndex: Sendable {
         events = personalCatalog.viewingHistory.compactMap { event in
             event.episode == nil ? event.ref.map { ($0, event.watchedAt) } : nil
         }
-        self.saved = saved.compactMap(\.ref)
-        imported = importedWatchlist.compactMap(\.ref)
+        entryLookup = CargoTitleRefLookup(entries.map(\.ref.title))
+        eventLookup = CargoTitleRefLookup(events.map(\.ref))
+        savedRows = saved.compactMap { bookmark in bookmark.ref.map { ($0, bookmark) } }
+        savedLookup = CargoTitleRefLookup(savedRows.map(\.ref))
+        importedRows = importedWatchlist.compactMap { item in item.ref.map { ($0, item) } }
+        importedLookup = CargoTitleRefLookup(importedRows.map(\.ref))
         self.library = library.compactMap { item in item.ref.map { ($0, item.id) } }
-        followed = subscriptions.compactMap(\.ref)
+        libraryLookup = CargoTitleRefLookup(self.library.map(\.ref))
+        seriesLookup = CargoTitleRefLookup(self.seriesMetadata.map(\.ref))
+        let followedRefs = subscriptions.compactMap(\.ref)
+        followed = CargoTitleRefLookup(followedRefs)
         progress = playbackProgress
         // Refs with both IDs let a ref with one ID find records that hold the other.
-        identities = (entries.map(\.ref) + self.saved + imported + self.library.map(\.ref) + followed)
-            .filter { $0.tmdbID != nil && $0.imdbID != nil }.map(\.title)
+        let known = entries.map(\.ref) + savedRows.map(\.ref) + importedRows.map(\.ref)
+            + self.library.map(\.ref) + followedRefs
+        identities = CargoTitleRefLookup(known.filter { $0.tmdbID != nil && $0.imdbID != nil }.map(\.title))
     }
 
     /// The ref with every ID the index knows for the title.
     private func canonical(_ ref: CargoTitleRef) -> CargoTitleRef {
         guard ref.tmdbID == nil || ref.imdbID == nil,
-              let full = identities.first(where: { $0.matches(ref) }) else { return ref }
-        return ref.merging(full)
+              let position = identities.positions(matching: ref).first else { return ref }
+        return ref.merging(identities[position])
     }
 
     /// The state of a movie or series. An episode ref answers for its series.
     public func state(for ref: CargoTitleRef, stage: CargoTitleStage = .none) -> CargoTitleState {
         let title = canonical(ref.title)
-        let related = entries.filter { $0.ref.title.matches(title) }
+        let related = entryLookup.positions(matching: title).map { entries[$0] }
         let own = related.first { $0.ref.season == nil }?.entry
         let watched = own?.isWatched == true
-        let dates = events.filter { $0.ref.matches(title) }.map(\.date)
-        let savedInCargo = saved.contains { $0.matches(title) }
+        let dates = eventLookup.positions(matching: title).map { events[$0].date }
+        let savedItems = savedLookup.positions(matching: title).map { savedRows[$0].item }
+        let savedInCargo = !savedItems.isEmpty
         // The imported IMDb list is an intake source. A dismissed row stays hidden until IMDb adds the title again.
         let dismissedAt = related.compactMap { $0.ref.season == nil ? $0.entry.dismissedAt : nil }.max()
-        let importedRows = importedItems.filter { $0.ref?.matches(title) == true }
-        let isImported = importedRows.contains {
+        let importedItems = importedLookup.positions(matching: title).map { importedRows[$0].item }
+        let isImported = importedItems.contains {
             !CargoPersonalCatalog.isDismissed(addedAt: $0.addedAt, dismissedAt: dismissedAt)
         }
-        let isDismissed = !importedRows.isEmpty && !isImported
-        let itemIDs = library.filter { $0.ref.matches(title) }.map(\.id)
+        let isDismissed = !importedItems.isEmpty && !isImported
+        let itemIDs = libraryLookup.positions(matching: title).map { library[$0].id }
         let resumable = progress.contains { itemIDs.contains($0.libraryItemID) && $0.isResumable }
         var series: CargoSeriesProgress?
         if title.mediaType == .tv {
@@ -259,11 +320,11 @@ public struct CargoTitleStateIndex: Sendable {
                 item.entry.isWatched == true ? item.entry.episode : nil
             }
             let furthest = watchedEpisodes.max { ($0.season, $0.episode) < ($1.season, $1.episode) }
-            let metadata = seriesMetadata.first { $0.ref.matches(title) && $0.metadata.showStatus != nil }?.metadata
-                ?? seriesMetadata.first { $0.ref.matches(title) }?.metadata
+            let candidates = seriesLookup.positions(matching: title).map { seriesMetadata[$0].metadata }
+            let metadata = candidates.first { $0.showStatus != nil } ?? candidates.first
             let status = CargoSeriesStatus(tmdbStatus: metadata?.showStatus)
             series = CargoSeriesProgress(
-                episodesWatched: watchedEpisodes.count, upTo: furthest, isFollowed: followed.contains { $0.matches(title) },
+                episodesWatched: watchedEpisodes.count, upTo: furthest, isFollowed: followed.contains(title),
                 status: status,
                 isWatchedToEnd: status == .ended && (watched || Self.coversEveryEpisode(
                     watched: Set(watchedEpisodes.map { CargoEpisodeKey(season: $0.season, episode: $0.episode) }),
@@ -275,8 +336,8 @@ public struct CargoTitleStateIndex: Sendable {
         let pending = pendingTrash.contains { itemIDs.contains($0.libraryItemID) }
         // A save or an IMDb add after the trash date brings the title back.
         let trashedAt = related.compactMap { $0.ref.season == nil ? $0.entry.trashedAt : nil }.max().flatMap { date -> Date? in
-            let savedAgain = savedItems.contains { $0.ref?.matches(title) == true && $0.savedAt > date }
-            let addedAgain = importedItems.contains { $0.ref?.matches(title) == true && ($0.addedAt ?? .distantPast) > date }
+            let savedAgain = savedItems.contains { $0.savedAt > date }
+            let addedAgain = importedItems.contains { ($0.addedAt ?? .distantPast) > date }
             return savedAgain || addedAgain ? nil : date
         }
         return CargoTitleState(
@@ -315,11 +376,14 @@ extension CargoTitleStateIndex {
     /// and followed series. Refs of one title merge, so each title appears once with all its IDs.
     public var knownTitles: [CargoKnownTitle] {
         var result: [CargoKnownTitle] = []
+        var lookup = CargoTitleRefLookup()
         func add(_ ref: CargoTitleRef?, _ name: String, _ year: Int?) {
             guard let ref else { return }
-            if let index = result.firstIndex(where: { $0.ref.matches(ref) }) {
-                result[index].ref = result[index].ref.merging(ref)
+            if let index = lookup.positions(matching: ref).first {
+                lookup.merge(ref, at: index)
+                result[index].ref = lookup[index]
             } else {
+                lookup.append(ref)
                 result.append(CargoKnownTitle(ref: ref, name: name, year: year))
             }
         }

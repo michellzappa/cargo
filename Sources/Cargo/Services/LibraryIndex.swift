@@ -161,12 +161,12 @@ enum LibraryIndex {
         return items.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
     }
 
+    private static let titleYearPattern = try! NSRegularExpression(pattern: #"^(.*?)\s*\((\d{4})\)\s*$"#)
+    private static let seasonEpisodePattern = try! NSRegularExpression(pattern: #"(?i)s(\d{1,2})e(\d{1,3})"#)
+
     /// "Arrival (2016)" → ("Arrival", 2016); "Arrival" → ("Arrival", nil).
     static func titleAndYear(from name: String) -> (String, Int?) {
-        let pattern = #"^(.*?)\s*\((\d{4})\)\s*$"#
-        if let match = name.range(of: pattern, options: .regularExpression),
-           let regex = try? NSRegularExpression(pattern: pattern),
-           let result = regex.firstMatch(in: name, range: NSRange(match, in: name)),
+        if let result = titleYearPattern.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
            let titleRange = Range(result.range(at: 1), in: name),
            let yearRange = Range(result.range(at: 2), in: name) {
             return (String(name[titleRange]), Int(name[yearRange]))
@@ -175,9 +175,7 @@ enum LibraryIndex {
     }
 
     static func seasonEpisode(from fileName: String) -> (Int, Int)? {
-        let pattern = #"(?i)s(\d{1,2})e(\d{1,3})"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let result = regex.firstMatch(in: fileName, range: NSRange(fileName.startIndex..., in: fileName)),
+        guard let result = seasonEpisodePattern.firstMatch(in: fileName, range: NSRange(fileName.startIndex..., in: fileName)),
               let seasonRange = Range(result.range(at: 1), in: fileName),
               let episodeRange = Range(result.range(at: 2), in: fileName),
               let season = Int(fileName[seasonRange]), let episode = Int(fileName[episodeRange])

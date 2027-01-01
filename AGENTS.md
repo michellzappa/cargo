@@ -303,6 +303,16 @@ mz runs the release cut. Agents never run it, never tag and never change
   run the events loop apart from the presence heartbeat, and pace it with `CargoEventLongPoll.pause`:
   a no-change answer in under 1 s means the resident ignored `wait`, so the loop sleeps its old interval.
   The request timeout is `wait + 10`. A new client loop must keep that rule, or it spins on an old resident.
+- A playing title reports often, so the feed knows three changes (`CargoRemoteEventFeed.Change`): `content`, `playback` (a
+  saved position moved) and `players` (a screen's live state). Only `content` needs a new snapshot. A client that holds a
+  snapshot sends the `epoch` of its last event (one value per run of the resident, because revisions start at 0 in each run);
+  it then gets `live` (`CargoRemoteLiveUpdate`) and no snapshot for the other two, and applies it with
+  `CargoRemoteSnapshot.applying`. Without an epoch the answer is a whole snapshot, as older clients expect. A position save goes
+  through `CargoCoordinator.applyPlaybackPosition`; a title that starts, ends or becomes resumable is a `content` change.
+- The snapshot runs on the main actor, so its cost blocks every other route. Never read all files, jobs or titles for each
+  title: use `CargoWatchlistIndex` (one per state), `CargoCoordinator.posterIndex()` (kept while the Library and its metadata
+  stay equal), `CargoTitleRefLookup` and `CargoTitleStageLookup`. A rule that only depends on a name goes through `CargoNameMemo`.
+  A field that changes without a coordinator notification goes in `refreshLiveFields`, or is up to 10 s old.
 - A service that needs a key or a sign-in uses the service card (#206): `CargoServiceSetup` in
   CargoRemoteKit holds the steps (Get, Enter, Sign in, Test) and the rules, and the Mac draws it with
   `CargoServiceCardView`. The page owns the credential and the calls and gives the card the number of
@@ -556,6 +566,21 @@ uses Amsterdam while it has none. To see a scene at once, launch with `-ambientW
 and `-ambientDate 2026-07-15T21:00`. Cargo has no screen saver
 of its own: the person removed the idle clock. Leave the tvOS idle timer alone.
 
+## Saved title pages
+
+`CargoTitleCache` keeps title pages and seasons in `~/Library/Caches/Cargo/titles-v1` and `seasons-v1`, one JSON file per key
+(a title under its TMDB key and its IMDb ID). `CargoAnswerCache` serves a saved answer at once and refreshes an old one in the
+background: a title after 24 h (1 h when ratings or enrichment are missing), a season after 6 h. It waits for the source only
+when nothing is saved or the answer is older than 30 days. A refresh that lost the ratings keeps the older ones. The files hold
+source data only: `CargoRemoteController` adds the Library and ledger state each time. Code that writes what it reads (mark a
+series watched) passes `mustBeFresh: true`. Raise the folder version when the shape changes. An injected `imdbLiteClient` (tests)
+skips the cache.
+
+`CargoCoordinator.startTitlePreload` runs after each background cycle on the resident: the Library, the Cargo saves, then the
+Watchlists, one request at a time. `CargoTitlePreloadBudget` holds the limits (OMDb gives a free key about 1000 requests a day).
+Trivia and connections load for a few titles per run, only when none are saved, and never while a screen plays. The first
+failure ends the run. Logs: category `title-cache`.
+
 ## Title trivia
 
 The title page Trivia row and its page (Mac, iPhone, Apple TV, `CargoTitleSubpage`) read `POST /v1/titles/trivia`
@@ -576,7 +601,7 @@ to "4.4K": no votes then). The button selector
 (`button.ipc-see-more__button`) is not checked against live IMDb: read `cargoctl trivia tt0111161
 --refresh` after a change to IMDb. Never fetch
 IMDb from a shell or spoof headers. The cache is one file per IMDb ID in
-`~/Library/Caches/Cargo/imdb-trivia-v3` (Cargo has no sandbox): 7 days for a read with items, 1 hour for a failure. A failure has no items
+`~/Library/Caches/Cargo/imdb-trivia-v3` (Cargo has no sandbox): 7 days for a read with items, 1 hour for a failure. After 7 days the old answer still serves at once while the page loads again. A failure has no items
 and a `reason`, and the resident logs it under category `imdb-trivia` (`cargoctl logs`).
 `cargoctl trivia <imdb-id> [--refresh]` and MCP `cargo_title_trivia` read the same route.
 

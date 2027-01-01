@@ -93,10 +93,11 @@ extension CargoRemoteSnapshot {
 /// The stage rule with every name split into words once. The resident asks it
 /// for thousands of titles per snapshot, so each lookup only compares words.
 struct CargoTitleStageLookup: Sendable {
-    private let library: [(item: CargoRemoteLibraryItem, words: [String])]
+    /// Library items by the words of their title. Jobs and transfers by their first word, in list order.
+    private let library: [[String]: [CargoRemoteLibraryItem]]
     private let libraryIDs: Set<String>
-    private let jobs: [(job: CargoRemoteSyncJob, words: [String])]
-    private let transfers: [(transfer: CargoRemoteTransfer, words: [String])]
+    private let jobs: [String: [(job: CargoRemoteSyncJob, words: [String])]]
+    private let transfers: [String: [(transfer: CargoRemoteTransfer, words: [String])]]
     private let watchlist: [String: CargoWatchlistProgress]
     private let externalJobs: [CargoRemoteExternalJob]
 
@@ -106,12 +107,15 @@ struct CargoTitleStageLookup: Sendable {
     ) {
         // Active jobs come first, so a title with an old failed job and a new running job shows the running one.
         self.externalJobs = externalJobs.sorted { $0.state.isActive && !$1.state.isActive }
-        self.library = library.map { ($0, CargoTitleStageMatcher.words($0.title)) }
+        self.library = Dictionary(grouping: library) { CargoTitleStageMatcher.words($0.title) }
         libraryIDs = Set(library.map(\.id))
-        jobs = syncJobs.sorted { $0.updatedAt > $1.updatedAt }
-            .map { ($0, CargoTitleStageMatcher.releaseWords(releaseName: $0.name, displayName: $0.displayName)) }
-        self.transfers = transfers.sorted { $0.updatedAt > $1.updatedAt }
-            .map { ($0, CargoTitleStageMatcher.releaseWords(releaseName: $0.name, displayName: $0.displayName)) }
+        // A release without a word matches no title.
+        jobs = Dictionary(grouping: syncJobs.sorted { $0.updatedAt > $1.updatedAt }.map {
+            (job: $0, words: CargoTitleStageMatcher.releaseWords(releaseName: $0.name, displayName: $0.displayName))
+        }) { $0.words.first ?? "" }
+        self.transfers = Dictionary(grouping: transfers.sorted { $0.updatedAt > $1.updatedAt }.map {
+            (transfer: $0, words: CargoTitleStageMatcher.releaseWords(releaseName: $0.name, displayName: $0.displayName))
+        }) { $0.words.first ?? "" }
         var progress: [String: CargoWatchlistProgress] = [:]
         for item in watchlist where progress[item.id] == nil { progress[item.id] = item.progress }
         self.watchlist = progress
@@ -125,15 +129,13 @@ struct CargoTitleStageLookup: Sendable {
             return .ready(libraryItemID: libraryItemID)
         }
         let wanted = CargoTitleStageMatcher.words(title)
-        if let match = library.first(where: { entry in
-            entry.words == wanted && Self.libraryItem(entry.item, year: year, mediaType: mediaType)
-        }) {
-            return .ready(libraryItemID: match.item.id)
+        if let match = library[wanted]?.first(where: { Self.libraryItem($0, year: year, mediaType: mediaType) }) {
+            return .ready(libraryItemID: match.id)
         }
         func matches(_ have: [String]) -> Bool {
             CargoTitleStageMatcher.matches(have: have, wanted: wanted, year: year)
         }
-        let jobs = jobs.filter { matches($0.words) }.map(\.job)
+        let jobs = (jobs[wanted.first ?? ""] ?? []).filter { matches($0.words) }.map(\.job)
         if let job = jobs.first(where: { $0.status != .completed }) {
             switch job.status {
             case .queued: return .copying(progress: nil)
@@ -151,7 +153,7 @@ struct CargoTitleStageLookup: Sendable {
         }) {
             return .externalJob(label: job.stageLabel, progress: job.progress, state: job.state)
         }
-        if let transfer = transfers.first(where: { matches($0.words) })?.transfer {
+        if let transfer = transfers[wanted.first ?? ""]?.first(where: { matches($0.words) })?.transfer {
             switch transfer.status {
             case .waiting, .unknown: return .sentToPutIO
             case .downloading: return .downloading(progress: transfer.progress)
@@ -193,15 +195,20 @@ struct CargoTitleStageLookup: Sendable {
 enum CargoTitleStageMatcher {
     private static let posix = Locale(identifier: "en_US_POSIX")
 
+    private static let wordMemo = CargoNameMemo<[String]>()
+    private static let releaseMemo = CargoNameMemo<String>()
+
     static func words(_ value: String) -> [String] {
-        value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posix)
-            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init)
+        wordMemo.value(for: value) {
+            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posix)
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                .map(String.init)
+        }
     }
 
     /// The words of a release's title part: the display name, or the cleaned release name, before " · ".
     static func releaseWords(releaseName: String, displayName: String?) -> [String] {
-        let cleaned = displayName ?? CargoRemoteMediaTitle.clean(releaseName)
+        let cleaned = displayName ?? releaseMemo.value(for: releaseName, compute: CargoRemoteMediaTitle.clean)
         return words(cleaned.components(separatedBy: " · ")[0])
     }
 

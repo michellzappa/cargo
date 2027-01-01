@@ -47,6 +47,8 @@ final class CargoTVOSClientModel {
     private(set) var lastRefreshAt: Date?
     /// Last revision of the resident's event feed. Nil means unknown: the next poll asks without `since`.
     private var eventRevision: UInt64?
+    /// The run of the resident that `eventRevision` belongs to.
+    private var eventEpoch: String?
     /// The title or episode whose playback start is in flight.
     private(set) var pendingPlaybackKey: String?
     /// Counts playback starts. Only the newest one may open the player.
@@ -1056,12 +1058,18 @@ final class CargoTVOSClientModel {
                 let started = Date()
                 var changed: Bool?
                 do {
-                    let event = try await api.events(since: self.eventRevision, wait: CargoEventLongPoll.waitSeconds)
+                    let event = try await api.events(
+                        since: self.eventRevision, wait: CargoEventLongPoll.waitSeconds,
+                        epoch: self.snapshot == nil ? nil : self.eventEpoch
+                    )
                     guard !Task.isCancelled, self.api === api else { return }
                     self.eventRevision = event.revision
+                    self.eventEpoch = event.epoch
                     if event.changed {
                         if let eventSnapshot = event.snapshot {
                             self.snapshot = eventSnapshot
+                        } else if let live = event.live, let current = self.snapshot {
+                            self.snapshot = current.applying(live)
                         } else {
                             let updated = try await api.snapshot()
                             guard !Task.isCancelled, self.api === api else { return }
@@ -1071,7 +1079,9 @@ final class CargoTVOSClientModel {
                     changed = event.changed
                     self.lastRefreshAt = Date()
                     self.connectionError = nil
-                    if event.changed { self.persistSnapshot() }
+                    // The saved copy needs positions, not the live state of a player.
+                    let isPlayerReport = event.live.map { $0.playbackProgress == nil } ?? false
+                    if event.changed, !isPlayerReport { self.persistSnapshot() }
                 } catch {
                     await self.noteFailure(error, api: api)
                 }

@@ -341,6 +341,10 @@ enum CargoRemoteControlError: LocalizedError, Equatable, Sendable {
 @MainActor
 protocol CargoRemoteControlling: AnyObject {
     func snapshot(clientID: UUID?) -> CargoRemoteSnapshot
+    /// Puts the fields that change without a new snapshot into a kept one.
+    func refreshLiveFields(of snapshot: inout CargoRemoteSnapshot)
+    /// Every saved position, for the small update of the event feed.
+    func playbackUpdate() -> (progress: [CargoRemotePlaybackProgress], lastUpdated: Date?)?
     func search(query: String) async throws -> CargoRemoteSearchState
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle
     func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason
@@ -388,6 +392,8 @@ extension CargoRemoteControlling {
         profile
     }
     func qualityUpgradeCandidates() -> [CargoQualityUpgradeCandidate] { [] }
+    func refreshLiveFields(of snapshot: inout CargoRemoteSnapshot) {}
+    func playbackUpdate() -> (progress: [CargoRemotePlaybackProgress], lastUpdated: Date?)? { nil }
 }
 
 /// The single application-facing boundary for future resident API transports.
@@ -412,14 +418,14 @@ final class CargoRemoteController: CargoRemoteControlling {
         let bookmarks = zip(state.imdbLiteBookmarks, savedTitles).map { bookmark, title in
             CargoIMDbLiteBookmark(title: title, savedAt: bookmark.savedAt)
         }
-        let libraryIDs = Set(state.libraryItems.map(\.id))
-        let posters = LibraryOrganizer.PosterIndex(library: state.libraryItems, metadata: state.metadata)
+        let posters = coordinator.posterIndex()
+        let watchlistIndex = CargoWatchlistIndex(state)
         var snapshot = CargoRemoteSnapshot(
             generatedAt: Date(),
             lastUpdated: state.lastUpdated,
             putIO: CargoRemoteConnection(connected: coordinator.isConnected, status: coordinator.putIOStatus),
             chill: CargoRemoteConnection(connected: coordinator.isChillConnected, status: coordinator.chillStatus),
-            appleTV: CargoRemoteConnection(connected: coordinator.appleTVPlayback.isConnected, status: coordinator.appleTVPlayback.statusText),
+            appleTV: appleTVConnection,
             disk: coordinator.diskUsage.map(CargoRemoteDiskUsage.init),
             remoteFolderID: coordinator.remoteFolderID,
             remoteFolderName: coordinator.remoteFolderName,
@@ -458,7 +464,7 @@ final class CargoRemoteController: CargoRemoteControlling {
             },
             shelves: state.settings.shelves,
             watchlist: watchlistItems.map { item in
-                CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item))
+                CargoRemoteWatchlistItem(item, metadata: state.metadata[item.id], progress: coordinator.watchlistProgress(for: item, in: watchlistIndex))
             },
             imdbLiteBookmarks: bookmarks,
             personalCatalog: state.personalCatalog,
@@ -483,9 +489,7 @@ final class CargoRemoteController: CargoRemoteControlling {
                     fileExists: exists
                 )
             },
-            playbackProgress: state.playbackProgress.values
-                .filter { libraryIDs.contains($0.libraryItemID) }
-                .sorted { $0.id < $1.id },
+            playbackProgress: savedProgress(),
             qualityProfile: CargoRemoteQualityProfile(state.settings.qualityProfile),
             theaterSharingEnabled: state.settings.theaterEnabled
         )
@@ -518,6 +522,30 @@ final class CargoRemoteController: CargoRemoteControlling {
         return snapshot
     }
 
+    private var appleTVConnection: CargoRemoteConnection {
+        CargoRemoteConnection(connected: coordinator.appleTVPlayback.isConnected, status: coordinator.appleTVPlayback.statusText)
+    }
+
+    private func savedProgress() -> [CargoRemotePlaybackProgress] {
+        let libraryIDs = Set(coordinator.state.libraryItems.map(\.id))
+        return coordinator.state.playbackProgress.values
+            .filter { libraryIDs.contains($0.libraryItemID) }
+            .sorted { $0.id < $1.id }
+    }
+
+    func playbackUpdate() -> (progress: [CargoRemotePlaybackProgress], lastUpdated: Date?)? {
+        (savedProgress(), coordinator.state.lastUpdated)
+    }
+
+    func refreshLiveFields(of snapshot: inout CargoRemoteSnapshot) {
+        snapshot.generatedAt = Date()
+        snapshot.lastUpdated = coordinator.state.lastUpdated
+        snapshot.playbackProgress = savedProgress()
+        snapshot.appleTV = appleTVConnection
+        snapshot.disk = coordinator.diskUsage.map(CargoRemoteDiskUsage.init)
+        snapshot.libraryAvailable = coordinator.watchlistLibraryAvailable
+    }
+
     private func mediaPresentation(
         for name: String, posters: LibraryOrganizer.PosterIndex
     ) -> (displayName: String, posterURL: String?) {
@@ -537,6 +565,30 @@ final class CargoRemoteController: CargoRemoteControlling {
     }
 
     func imdbLiteTitle(for key: CargoIMDbLiteTitleKey) async throws -> CargoIMDbLiteTitle {
+        try await imdbLiteTitle(for: key, mustBeFresh: false)
+    }
+
+    /// The saved title page when there is one, else a new one. `mustBeFresh` always asks the sources.
+    func imdbLiteTitle(for key: CargoIMDbLiteTitleKey, mustBeFresh: Bool) async throws -> CargoIMDbLiteTitle {
+        var title: CargoIMDbLiteTitle
+        if imdbLiteClient != nil {
+            title = try await loadTitle(for: key, saved: nil).value
+        } else {
+            title = try await coordinator.titleCache.titles.value(for: key.text, mustBeFresh: mustBeFresh) { saved in
+                try await self.loadTitle(for: key, saved: saved)
+            }
+        }
+        // The Library can change after the save, so the saved page does not hold its state.
+        if let recommendations = title.recommendations, !recommendations.isEmpty {
+            title.recommendations = imdbLiteLibraryStatus(recommendations, clientID: nil)
+        }
+        return title
+    }
+
+    /// Asks TMDB for the title, and OMDb, IMDb and Wikidata at the same time for the rest.
+    private func loadTitle(
+        for key: CargoIMDbLiteTitleKey, saved: CargoIMDbLiteTitle?
+    ) async throws -> CargoAnswerCache<CargoIMDbLiteTitle>.Loaded {
         let details: TMDBClient.IMDbLiteDetails
         do {
             details = try await imdbLiteProvider().imdbLiteTitle(for: key)
@@ -547,17 +599,25 @@ final class CargoRemoteController: CargoRemoteControlling {
         }
         async let enrichmentRead = titleEnrichment(imdbID: details.imdbID, isSeries: details.type == .tv)
         var ratings: OMDBRatings?
-        if let imdbID = details.imdbID, coordinator.hasOMDBKey {
+        let wantsRatings = details.imdbID != nil && coordinator.hasOMDBKey
+        if let imdbID = details.imdbID, wantsRatings {
             ratings = try? await coordinator.fetchDiscoverRatings(imdbID: imdbID, timeout: 4)
         }
         let enrichment = await enrichmentRead
-        let baseTitle = details.remoteTitle(ratings: ratings, enrichment: enrichment)
-        guard let recommendations = baseTitle.recommendations, !recommendations.isEmpty else {
-            return baseTitle
+        var title = details.remoteTitle(ratings: ratings, enrichment: enrichment)
+        if let saved, saved.tmdbID == title.tmdbID {
+            if ratings == nil {
+                title.imdbRating = saved.imdbRating
+                title.rottenTomatoes = saved.rottenTomatoes
+                title.metacritic = saved.metacritic
+                title.awards = saved.awards
+            }
+            if enrichment == nil { title.enrichment = saved.enrichment }
         }
-        let enrichedRecommendations = imdbLiteLibraryStatus(recommendations, clientID: nil)
-        return details.remoteTitle(
-            ratings: ratings, recommendations: enrichedRecommendations, enrichment: enrichment
+        let isComplete = (ratings != nil || !wantsRatings) && (enrichment != nil || details.imdbID == nil)
+        return .init(
+            value: title, isComplete: isComplete,
+            keys: [CargoIMDbLiteTitleKey.tmdb(details.type, title.tmdbID).text, details.imdbID].compactMap { $0 }
         )
     }
 
@@ -566,14 +626,30 @@ final class CargoRemoteController: CargoRemoteControlling {
         return await coordinator.titleEnrichment.enrichment(imdbID: imdbID, isSeries: isSeries, timeout: 5)
     }
 
-    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
-        let rawSeason: CargoIMDbLiteSeason
+    private func loadSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
         do {
-            rawSeason = try await imdbLiteProvider().imdbLiteSeason(tmdbID: tmdbID, season: season)
+            return try await imdbLiteProvider().imdbLiteSeason(tmdbID: tmdbID, season: season)
         } catch TMDBClient.ClientError.notFound {
             throw CargoRemoteAPIError.titleNotFound
         } catch {
             throw CargoRemoteAPIError.metadataUnavailable
+        }
+    }
+
+    func imdbLiteSeason(tmdbID: Int, season: Int) async throws -> CargoIMDbLiteSeason {
+        try await imdbLiteSeason(tmdbID: tmdbID, season: season, mustBeFresh: false)
+    }
+
+    /// The saved season when there is one, else a new one. `mustBeFresh` always asks TMDB.
+    func imdbLiteSeason(tmdbID: Int, season: Int, mustBeFresh: Bool) async throws -> CargoIMDbLiteSeason {
+        let rawSeason: CargoIMDbLiteSeason
+        if imdbLiteClient != nil {
+            rawSeason = try await loadSeason(tmdbID: tmdbID, season: season)
+        } else {
+            let key = CargoTitleCache.seasonKey(tmdbID: tmdbID, season: season)
+            rawSeason = try await coordinator.titleCache.seasons.value(for: key, mustBeFresh: mustBeFresh) { _ in
+                .init(value: try await self.loadSeason(tmdbID: tmdbID, season: season), isComplete: true, keys: [key])
+            }
         }
 
         let state = coordinator.state
@@ -613,7 +689,8 @@ final class CargoRemoteController: CargoRemoteControlling {
                 tmdbRating: episode.tmdbRating,
                 libraryItemID: libraryItemID,
                 ledgerState: ledgerState,
-                isAired: episode.isAired
+                // A saved season can be older than the air date.
+                isAired: episode.isAired || TMDBClient.isEpisodeAired(episode.airDate, today: Date())
             )
         }
 
@@ -1343,7 +1420,13 @@ extension CargoRemoteController: CargoRemotePlaybackProviding {
         } catch {
             throw CargoRemoteAPIError.commandFailed("Cargo could not save the playback position. Try again.")
         }
-        coordinator.state = nextState
+        // A moved position needs no new snapshot. A title that starts, ends, or becomes resumable does.
+        let previous = coordinator.state.playbackProgress[session.progressID]
+        if let previous, let progress, previous.isResumable == progress.isResumable, !completesNow {
+            coordinator.applyPlaybackPosition(nextState)
+        } else {
+            coordinator.state = nextState
+        }
         if completesNow {
             coordinator.emitPlaybackHook(
                 .playbackCompleted, libraryItemID: item.id, season: session.season, episode: session.episode

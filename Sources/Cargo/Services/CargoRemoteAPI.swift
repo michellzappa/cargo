@@ -61,12 +61,31 @@ struct CargoAPIResponse: Sendable {
 /// pollable event feed.
 @MainActor
 final class CargoRemoteEventFeed {
+    enum Change: String {
+        /// A list, a title, a setting or a status changed: clients need the whole snapshot.
+        case content
+        /// Only the position of a started title moved.
+        case playback
+        /// Only the live state of a screen changed.
+        case players
+    }
+
+    /// Names this run of the resident: revisions start at 0 in each run.
+    let epoch = UUID().uuidString
     private(set) var revision: UInt64 = 0
+    /// The revision of the last change that needs a new snapshot.
+    private(set) var contentRevision: UInt64 = 0
+    private(set) var playbackRevision: UInt64 = 0
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var timers: [UUID: Task<Void, Never>] = [:]
 
-    func publish() {
+    func publish(_ change: Change = .content) {
         revision &+= 1
+        switch change {
+        case .content: contentRevision = revision
+        case .playback: playbackRevision = revision
+        case .players: break
+        }
         for id in Array(waiters.keys) { resumeWaiter(id) }
     }
 
@@ -103,8 +122,14 @@ final class CargoRemoteEventFeed {
         return CargoRemoteEvent(
             revision: revision,
             changed: changed,
-            snapshot: changed ? snapshot : nil
+            snapshot: changed ? snapshot : nil,
+            epoch: epoch
         )
+    }
+
+    /// True when a client at `since` needs no more than a small update.
+    func isLiveOnly(since: UInt64) -> Bool {
+        since >= contentRevision && since < revision
     }
 }
 
@@ -337,7 +362,7 @@ final class CargoRemoteAPIRouter {
         self.presenceRegistry = presenceRegistry
         let players = playerRegistry ?? CargoRemotePlayerRegistry(presence: presenceRegistry)
         self.playerRegistry = players
-        players.onChange = { [eventFeed] in eventFeed.publish() }
+        players.onChange = { [eventFeed] in eventFeed.publish(.players) }
         players.keepsQueue = { [knownScreens] in knownScreens.contains($0) }
         self.playbackSessions = playbackSessions
         self.streamRoute = CargoPlaybackStreamRoute(sessions: playbackSessions)
@@ -354,24 +379,25 @@ final class CargoRemoteAPIRouter {
         }
     }
 
-    /// The longest a cached controller snapshot serves while the event feed
-    /// revision stays the same. Some snapshot fields (Apple TV status, disk
-    /// use) change without a coordinator notification.
-    static let snapshotCacheSeconds: TimeInterval = 2
+    /// The longest a cached controller snapshot serves while the content
+    /// revision stays the same. Some snapshot fields (extension jobs, the
+    /// library disk) change without a coordinator notification.
+    static let snapshotCacheSeconds: TimeInterval = 10
     private var snapshotCache: [UUID?: (revision: UInt64, at: Date, snapshot: CargoRemoteSnapshot)] = [:]
 
     /// The controller's snapshot plus the live player states of the registry.
-    /// The controller snapshot runs on the main actor and costs hundreds of
-    /// milliseconds on a big library, so screens that poll at the same time
-    /// share one per client until the state changes or the cache ages out.
+    /// The controller snapshot runs on the main actor and is expensive on a big
+    /// library, so one per client serves until the content changes or the cache
+    /// ages out. A player report or a playback position does not rebuild it.
     private func currentSnapshot(clientID: UUID?, now: Date = Date()) -> CargoRemoteSnapshot {
         var snapshot: CargoRemoteSnapshot
-        if let cached = snapshotCache[clientID], cached.revision == eventFeed.revision,
+        if let cached = snapshotCache[clientID], cached.revision == eventFeed.contentRevision,
            now.timeIntervalSince(cached.at) < Self.snapshotCacheSeconds, now >= cached.at {
             snapshot = cached.snapshot
+            controller.refreshLiveFields(of: &snapshot)
         } else {
             snapshot = controller.snapshot(clientID: clientID)
-            snapshotCache[clientID] = (eventFeed.revision, now, snapshot)
+            snapshotCache[clientID] = (eventFeed.contentRevision, now, snapshot)
         }
         snapshot.players = playerRegistry.players()
         return snapshot
@@ -1491,12 +1517,15 @@ final class CargoRemoteAPIRouter {
 
     private func events(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {
         let items = URLComponents(string: "http://cargo.local\(request.uri)")?.queryItems
+        // A client sends the epoch while it holds a snapshot. Another epoch is from before a restart of the
+        // resident, so its revision means nothing here.
+        let epoch = items?.first(where: { $0.name == "epoch" })?.value
         let since: UInt64?
         if let value = items?.first(where: { $0.name == "since" })?.value {
             guard let parsed = UInt64(value) else {
                 throw CargoRemoteAPIError.badRequest("The since value must be an unsigned integer.")
             }
-            since = parsed
+            since = epoch == nil || epoch == eventFeed.epoch ? parsed : nil
         } else {
             since = nil
         }
@@ -1510,6 +1539,15 @@ final class CargoRemoteAPIRouter {
         // A long poll holds only a request that has nothing new. No `wait` answers at once.
         if let since, wait > 0, since == eventFeed.revision {
             await eventFeed.waitForChange(after: since, timeout: TimeInterval(wait))
+        }
+        if let since, epoch != nil, eventFeed.isLiveOnly(since: since) {
+            let playback = eventFeed.playbackRevision > since ? controller.playbackUpdate() : nil
+            return success(CargoRemoteEvent(
+                revision: eventFeed.revision, changed: true, snapshot: nil, epoch: eventFeed.epoch,
+                live: CargoRemoteLiveUpdate(
+                    players: playerRegistry.players(), playbackProgress: playback?.progress, lastUpdated: playback?.lastUpdated
+                )
+            ), requestID: requestID)
         }
         // An unchanged revision carries no snapshot, so do not build one.
         let snapshot = since == eventFeed.revision ? nil : currentSnapshot(clientID: clientID)
@@ -2469,6 +2507,8 @@ final class CargoRemoteClientSession {
     private var heartbeatTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
     private var eventRevision: UInt64?
+    /// The run of the resident that `eventRevision` belongs to.
+    private var eventEpoch: String?
     private lazy var registration = CargoRemotePresenceRegistration(id: clientID, name: defaultClientName, platform: "macOS")
 
     var isConnected: Bool { client != nil && presence != nil }
@@ -2654,12 +2694,18 @@ final class CargoRemoteClientSession {
                 let started = Date()
                 var changed: Bool?
                 do {
-                    let event = try await client.events(since: self.eventRevision, wait: CargoEventLongPoll.waitSeconds)
+                    let event = try await client.events(
+                        since: self.eventRevision, wait: CargoEventLongPoll.waitSeconds,
+                        epoch: self.snapshot == nil ? nil : self.eventEpoch
+                    )
                     guard !Task.isCancelled, self.client === client else { return }
                     self.eventRevision = event.revision
+                    self.eventEpoch = event.epoch
                     if event.changed {
                         if let eventSnapshot = event.snapshot {
                             self.snapshot = eventSnapshot
+                        } else if let live = event.live, let current = self.snapshot {
+                            self.snapshot = current.applying(live)
                         } else {
                             self.snapshot = try await client.snapshot()
                         }
