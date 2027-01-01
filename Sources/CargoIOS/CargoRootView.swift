@@ -2081,6 +2081,7 @@ private struct CargoWatchlistReleaseView: View {
     @Environment(CargoClientModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var results: [CargoRemoteSearchResult]?
+    @State private var found = 0
     @State private var error: String?
     @State private var submission: (releaseID: String, requestID: UUID)?
     @State private var isSubmitting = false
@@ -2095,10 +2096,19 @@ private struct CargoWatchlistReleaseView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let error { Text(error).foregroundStyle(.secondary) }
+                if let error {
+                    ContentUnavailableView {
+                        Label(CargoErrorCopy.chillSearchFailed, systemImage: "magnifyingglass")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button(CargoErrorCopy.retry) { Task { await search() } }
+                    }
+                }
                 if let results {
                     if results.isEmpty && error == nil {
-                        CargoEmptyStateView(.releases)
+                        let empty = CargoEmptyState.releases(query: query, found: found, better: nil)
+                        ContentUnavailableView(empty.title, systemImage: empty.symbol, description: Text(empty.detail ?? ""))
                     }
                     ForEach(CargoReleaseListMenu.shown(results, filter: releaseFilter, sort: releaseSort)) { release in
                         CargoReleaseRowView(release: release, state: sendState(release)) { send(release) }
@@ -2156,11 +2166,12 @@ private struct CargoWatchlistReleaseView: View {
         guard !isSubmitting else { return }
         do {
             let search = try await model.releaseSearch(query: query)
-            results = search.results.filter { $0.imdbID == nil || $0.imdbID == "" || $0.imdbID == item.id }
+            found = search.found
+            results = search.releases.filter { $0.imdbID == nil || $0.imdbID == "" || $0.imdbID == item.id }
             error = nil
         } catch {
             if results == nil { results = [] }
-            self.error = error.localizedDescription
+            self.error = CargoErrorCopy.reason(error, residentName: model.residentDisplayName)
         }
     }
 

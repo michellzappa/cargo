@@ -1512,7 +1512,14 @@ final class CargoRemoteAPIRouter {
         guard !query.isEmpty else {
             throw CargoRemoteAPIError.badRequest("The query cannot be empty.")
         }
-        return success(try await controller.search(query: query), requestID: requestID)
+        do {
+            let state = try await controller.search(query: query)
+            logger.info("request \(requestID, privacy: .public) Chill returned \(state.results.count, privacy: .public) releases")
+            return success(state, requestID: requestID)
+        } catch let error as LocalizedError {
+            // Without this, the client reads "Cargo could not complete the request." for every Chill failure.
+            throw CargoRemoteAPIError.commandFailed(error.errorDescription ?? "Cargo could not search Chill.")
+        }
     }
 
     private func events(_ request: CargoAPIRequest, requestID: String, clientID: UUID?) async throws -> CargoAPIResponse {

@@ -2617,7 +2617,7 @@ public final class CargoRemoteAPIClient: @unchecked Sendable {
             switch self {
             case .invalidResponse: "Cargo returned an invalid HTTP response."
             case .invalidRequest: "Cargo title key is invalid."
-            case .api(let error): "Cargo API error \(error.code): \(error.message)"
+            case .api(let error): error.message
             case .malformedResponse: "Cargo returned malformed API data."
             }
         }

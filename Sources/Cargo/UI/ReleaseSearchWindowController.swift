@@ -88,9 +88,14 @@ final class ReleaseSearchViewController: PageViewController, NSSearchFieldDelega
         if coordinator.dashboardChillSearchQuery.isEmpty {
             return EmptyState(symbol: "magnifyingglass", title: "Search for a release", detail: "Enter a movie, show, or episode.")
         }
+        let found = coordinator.dashboardChillSearchResults.count
+        let empty = CargoEmptyState.releases(
+            query: coordinator.dashboardChillSearchQuery, found: found, better: coordinator.chillSearchBetter
+        )
+        // With no results the status line carries the reason: still searching, an error, or none found.
         return EmptyState(
-            symbol: CargoEmptyState.make(.releases).symbol, title: CargoEmptyState.make(.releases).title,
-            detail: coordinator.dashboardChillSearchStatus
+            symbol: empty.symbol, title: empty.title,
+            detail: found == 0 ? coordinator.dashboardChillSearchStatus : empty.detail ?? ""
         )
     }
 

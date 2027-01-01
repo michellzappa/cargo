@@ -11,6 +11,8 @@ struct CargoTVOSTitleDetailView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
+    /// True when the details loaded or failed. Until then the page does not know if there is a backdrop.
+    @State private var detailsSettled = false
     @State private var chosenSeason: Int?
     @State private var loadedSeasons: [Int: CargoIMDbLiteSeason] = [:]
     @State private var loadingSeason: Int?
@@ -133,6 +135,8 @@ struct CargoTVOSTitleDetailView: View {
         }
         .task(id: item.personalTitle?.key) {
             await model.loadDetails(for: item)
+            guard !Task.isCancelled else { return }
+            detailsSettled = true
         }
         .task(id: item.personalTitle?.key) {
             if let key = item.personalTitle?.key {
@@ -222,9 +226,10 @@ struct CargoTVOSTitleDetailView: View {
     // MARK: Hero
 
     private var hero: some View {
-        let hasBackdrop = CargoTVOSTheme.imageURL(details?.backdropURL, width: "w1280") != nil
+        // The poster stands in for a missing backdrop, so it waits until the details say there is none.
+        let showsPoster = detailsSettled && CargoTVOSTheme.imageURL(details?.backdropURL, width: "w1280") == nil
         return HStack(alignment: .bottom, spacing: 56) {
-            if !hasBackdrop {
+            if showsPoster {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
             }
