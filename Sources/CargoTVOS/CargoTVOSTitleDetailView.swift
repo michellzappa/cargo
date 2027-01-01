@@ -24,6 +24,7 @@ struct CargoTVOSTitleDetailView: View {
     /// The files of this Library title (#275): the file names and their format lines (#531).
     @State private var libraryFiles: CargoLibraryFiles?
     @FocusState private var focus: Focus?
+    @FocusState private var seasonFocus: Int?
 
     private enum Focus: Hashable { case primary, trailer }
 
@@ -440,14 +441,6 @@ struct CargoTVOSTitleDetailView: View {
         }
     }
 
-    private func seasonButtonLabel(_ season: Int, selected: Bool) -> String {
-        let base = season == 0 ? "Specials" : "\(season)"
-        if selected, let year = seasonYears[season] {
-            return "\(base) · \(year)"
-        }
-        return base
-    }
-
     private func seasonName(_ season: Int) -> String {
         let base = CargoEpisodeCode.seasonName(season)
         if let year = seasonYears[season] {
@@ -456,32 +449,40 @@ struct CargoTVOSTitleDetailView: View {
         return base
     }
 
+    /// Text tabs, so the seasons do not look like actions. The season follows the focus, as on the
+    /// tab bar: the episodes below change without a press.
     private var seasonPicker: some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal) {
-                HStack(spacing: 20) {
+                HStack(spacing: 8) {
                     ForEach(seasonNumbers, id: \.self) { season in
                         let selected = season == selectedSeason
-                        Button {
+                        Button(CargoEpisodeCode.seasonName(season)) {
                             chosenSeason = season
-                        } label: {
-                            Label {
-                                Text(seasonButtonLabel(season, selected: selected))
-                            } icon: {
-                                if selected { Image(systemName: "checkmark") }
-                            }
                         }
-                        .cargoSecondaryButtonStyle()
+                        .cargoTabButtonStyle(isSelected: selected)
+                        .focused($seasonFocus, equals: season)
                         .accessibilityLabel(seasonName(season))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(season)
                     }
                 }
+                // The text of the first tab starts where the line below it starts.
+                .padding(.leading, -CargoTVOSTheme.tabPadding)
             }
             .scrollClipDisabled()
             .scrollIndicators(.hidden)
             .onChange(of: selectedSeason, initial: true) { _, season in
                 if let season { reader.scrollTo(season, anchor: .center) }
+            }
+            .onChange(of: seasonFocus) { old, new in
+                guard let new, new != selectedSeason else { return }
+                if old == nil {
+                    // The focus came from another row and took the nearest tab. That is not a choice.
+                    seasonFocus = selectedSeason
+                } else {
+                    chosenSeason = new
+                }
             }
         }
     }

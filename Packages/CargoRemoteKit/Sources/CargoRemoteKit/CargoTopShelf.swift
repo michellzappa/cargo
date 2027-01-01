@@ -48,6 +48,10 @@ public enum CargoContinueWatching {
     public static let endFraction: Double = 0.9
     /// A title nobody touched for longer leaves the list.
     public static let idleWindow: TimeInterval = 7 * 86_400
+    /// Below this share the person only tried the title.
+    public static let barelyStartedFraction: Double = 0.1
+    /// A title that was only tried leaves the list sooner.
+    public static let barelyStartedIdleWindow: TimeInterval = 2 * 86_400
 
     /// At or past the last tenth of the title.
     public static func isAtEnd(position: Double, duration: Double?) -> Bool {
@@ -55,8 +59,14 @@ public enum CargoContinueWatching {
         return position >= duration * endFraction
     }
 
-    public static func isIdle(since date: Date, now: Date) -> Bool {
-        now.timeIntervalSince(date) > idleWindow
+    /// Still in the first tenth of the title. False when Cargo does not know the duration.
+    public static func isBarelyStarted(position: Double, duration: Double?) -> Bool {
+        guard let duration, duration > 0 else { return false }
+        return position < duration * barelyStartedFraction
+    }
+
+    public static func isIdle(since date: Date, now: Date, barelyStarted: Bool) -> Bool {
+        now.timeIntervalSince(date) > (barelyStarted ? barelyStartedIdleWindow : idleWindow)
     }
 }
 
@@ -101,10 +111,20 @@ extension CargoRemoteSnapshot {
                     return nil
                 }
                 let touched = item.kind == .show ? max(date, item.addedAt) : date
-                guard !CargoContinueWatching.isIdle(since: touched, now: now) else { return nil }
+                let barelyStarted = isBarelyStarted(item, started: started)
+                guard !CargoContinueWatching.isIdle(since: touched, now: now, barelyStarted: barelyStarted) else { return nil }
                 return .init(libraryItem: item, nextUp: next)
             }
             .sorted { ($0.nextUp.date ?? .distantPast) > ($1.nextUp.date ?? .distantPast) }
+    }
+
+    /// The person only tried this title: every saved position is in the first tenth, and no episode is watched.
+    private func isBarelyStarted(_ item: CargoRemoteLibraryItem, started: [CargoRemotePlaybackProgress]) -> Bool {
+        let positions = started.filter { $0.libraryItemID == item.id }
+        guard !positions.isEmpty, positions.allSatisfy({
+            CargoContinueWatching.isBarelyStarted(position: $0.positionSeconds, duration: $0.durationSeconds)
+        }) else { return false }
+        return item.kind != .show || !libraryEpisodes(of: item).contains { isWatched(item, episode: $0) }
     }
 
     /// The episodes on the SSD, in order. Specials (season 0) stay out.

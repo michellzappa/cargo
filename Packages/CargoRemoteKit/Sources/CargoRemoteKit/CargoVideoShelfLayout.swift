@@ -46,10 +46,12 @@ public struct CargoVideoShelfVideo: Equatable, Identifiable, Sendable {
 
     /// The video belongs in the Continue Watching row (`CargoContinueWatching`).
     public func isContinuing(now: Date) -> Bool {
-        guard isStarted, let progress, let lastPlayedAt,
-              !CargoContinueWatching.isIdle(since: lastPlayedAt, now: now) else { return false }
-        guard let length = durationSeconds.map(Double.init), length > 0 else { return true }
+        guard isStarted, let progress, let lastPlayedAt else { return false }
+        let length = durationSeconds.map(Double.init) ?? 0
         let position = progress * length
+        let barelyStarted = CargoContinueWatching.isBarelyStarted(position: position, duration: length)
+        guard !CargoContinueWatching.isIdle(since: lastPlayedAt, now: now, barelyStarted: barelyStarted) else { return false }
+        guard length > 0 else { return true }
         return position >= CargoContinueWatching.minimumSeconds
             && !CargoContinueWatching.isAtEnd(position: position, duration: length)
     }
