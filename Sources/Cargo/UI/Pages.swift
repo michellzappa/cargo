@@ -1607,6 +1607,7 @@ final class WatchlistPageViewController: PageViewController {
             let matchesSearch = searchQuery.isEmpty || Self.matchesSearch(searchQuery, item: item)
             return matchesSearch && filter.matches(progress(for: item, state: state), service: nil)
         }
+        let index = CargoWatchlistIndex(state)
         let rows = sorted(visible, state: state).map { item -> ListRow in
             let chillQuery = item.year.map { "\(item.title) \($0)" } ?? item.title
             let search = RowAction(title: CargoTitleMenu.search.title) {
@@ -1615,7 +1616,7 @@ final class WatchlistPageViewController: PageViewController {
             let meta = state.metadata[item.id]
             let open = RowAction(title: CargoTitleMenu.open.title) { [weak self] in self?.openWatchlistTitle(item) }
             let personal = item.personalTitle(metadata: meta)
-            let library = state.libraryItem(matching: item)
+            let library = index.libraryItem(matching: item)
             var menu = coordinator.titleMenu(
                 for: personal, libraryItemID: library?.id,
                 supplied: [.open: [open], .get: [search], .play: coordinator.playRowActions(library)]
@@ -1633,7 +1634,7 @@ final class WatchlistPageViewController: PageViewController {
                 )],
                 badge: progress(for: item, state: state).rowBadge,
                 thumbnail: meta?.posterURL,
-                marks: coordinator.titleMarks(for: personal, inLibrary: state.libraryItem(matching: item) != nil),
+                marks: coordinator.titleMarks(for: personal, inLibrary: library != nil),
                 primaryAction: open,
                 menuActions: menu
             )

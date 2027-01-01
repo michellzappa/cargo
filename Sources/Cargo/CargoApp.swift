@@ -152,7 +152,7 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainWindowController.openSettings = { [weak self] in self?.showSettings(nil) }
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(coordinatorDidChange),
+            selector: #selector(coordinatorDidChange(_:)),
             name: CargoCoordinator.didChange,
             object: coordinator
         )
@@ -418,14 +418,16 @@ final class CargoAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             while !Task.isCancelled {
                 let summary = await coordinator.runBackgroundCycle()
                 notify(summary)
+                coordinator.startTitlePreload()
                 let minutes = max(1, coordinator.state.settings.refreshIntervalMinutes)
                 try? await Task.sleep(for: .seconds(minutes * 60))
             }
         }
     }
 
-    @objc private func coordinatorDidChange() {
-        remoteAPIEventFeed.publish()
+    @objc private func coordinatorDidChange(_ notification: Notification) {
+        let isPlaybackOnly = notification.userInfo?[CargoCoordinator.isPlaybackOnlyKey] as? Bool == true
+        remoteAPIEventFeed.publish(isPlaybackOnly ? .playback : .content)
         restartRemoteAPIIfNeeded()
         restartTheaterServerIfNeeded()
         updateStatusMenu()

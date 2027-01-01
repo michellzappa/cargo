@@ -10,12 +10,16 @@ import Foundation
 enum CargoTitleMatch {
     /// Lowercases, replaces punctuation with spaces, and collapses whitespace.
     static func normalize(_ value: String) -> String {
-        value
-            .lowercased()
-            .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
-            .split(separator: " ")
-            .joined(separator: " ")
+        normalized.value(for: value) { value in
+            value
+                .lowercased()
+                .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
+                .split(separator: " ")
+                .joined(separator: " ")
+        }
     }
+
+    private static let normalized = CargoNameMemo<String>()
 
     /// True when one title equals the other or appears in it as a whole-word run.
     static func matches(_ lhs: String, _ rhs: String) -> Bool {

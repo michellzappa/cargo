@@ -36,6 +36,8 @@ final class CargoIMDbTriviaService {
 
     private init() {}
 
+    func needsPreload(imdbID: String) -> Bool { service.needsPreload(imdbID: imdbID) }
+
     /// The trivia of a title. `refresh` skips the cache.
     func trivia(imdbID: String, refresh: Bool = false) async -> CargoTitleTrivia {
         await service.answer(imdbID: imdbID, refresh: refresh)

@@ -96,6 +96,8 @@ final class CargoClientModel {
     @ObservationIgnored private var playbackConnections: [String: PlaybackConnection] = [:]
     private(set) var presence: CargoRemotePresence?
     private var eventRevision: UInt64?
+    /// The run of the resident that `eventRevision` belongs to.
+    private var eventEpoch: String?
     private var pollTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var restoreAttempted = false
@@ -1155,12 +1157,18 @@ final class CargoClientModel {
         pollInFlight = true
         defer { pollInFlight = false }
         do {
-            let event = try await api.events(since: eventRevision, wait: wait)
+            let event = try await api.events(
+                since: eventRevision, wait: wait, epoch: snapshot == nil ? nil : eventEpoch
+            )
             guard self.api === api, !Task.isCancelled else { return nil }
             eventRevision = event.revision
+            eventEpoch = event.epoch
             if event.changed {
                 if let eventSnapshot = event.snapshot {
                     updateSnapshot(eventSnapshot)
+                } else if let live = event.live, let current = snapshot {
+                    // The saved copy needs positions, not the live state of a player.
+                    updateSnapshot(current.applying(live), savesCopy: live.playbackProgress != nil)
                 } else {
                     let updated = try await api.snapshot()
                     guard self.api === api, !Task.isCancelled else { return nil }
@@ -1565,7 +1573,7 @@ final class CargoClientModel {
         screen.start(api: api)
     }
 
-    private func updateSnapshot(_ value: CargoRemoteSnapshot) {
+    private func updateSnapshot(_ value: CargoRemoteSnapshot, savesCopy: Bool = true) {
         let previous = Dictionary(snapshot?.players.map { ($0.screenID, $0) } ?? [], uniquingKeysWith: { _, new in new })
         let now = Date()
         for player in value.players where previous[player.screenID] != player {
@@ -1575,6 +1583,7 @@ final class CargoClientModel {
             playOverrides[player.screenID] = nil
         }
         snapshot = value
+        guard savesCopy else { return }
         refreshShortcutParameters(for: value)
         if let remoteURL = value.watchlistURL, !remoteURL.isEmpty, remoteURL != watchlistURL {
             watchlistURL = remoteURL

@@ -34,6 +34,8 @@ final class CargoIMDbConnectionsService {
 
     private init() {}
 
+    func needsPreload(imdbID: String) -> Bool { service.needsPreload(imdbID: imdbID) }
+
     /// The connections of a title. `refresh` skips the cache.
     func connections(imdbID: String, refresh: Bool = false) async -> CargoTitleConnections {
         await service.answer(imdbID: imdbID, refresh: refresh)

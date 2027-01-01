@@ -175,6 +175,15 @@ final class CargoCoordinator {
     var pendingOAuthState: String?
     /// Posted on the main queue, coalesced, whenever state or status text changes.
     static let didChange = Notification.Name("CargoCoordinator.didChange")
+    /// A Bool in `didChange`: true when only playback positions moved.
+    static let isPlaybackOnlyKey = "isPlaybackOnly"
+    /// Title pages and seasons on disk. See `CargoCoordinator+TitlePreload.swift`.
+    lazy var titleCache = CargoTitleCache()
+    var titlePreloadTask: Task<Void, Never>?
+    var titlePreloadBudget = CargoTitlePreloadBudget()
+    private var isPlaybackPositionChange = false
+    private var hasPendingContentChange = false
+    private var keptPosterIndex: (library: [LibraryItem], metadata: [String: TMDBMetadata], index: LibraryOrganizer.PosterIndex)?
     static let didRequestChillSearch = Notification.Name("CargoCoordinator.didRequestChillSearch")
 
     // Setters are module-internal so the CargoCoordinator+*.swift extensions
@@ -518,13 +527,34 @@ final class CargoCoordinator {
         }
     }
 
+    /// Replaces the state after a playback position moved and nothing else changed, so the event feed sends
+    /// a small update instead of a new snapshot.
+    func applyPlaybackPosition(_ next: CargoState) {
+        isPlaybackPositionChange = true
+        defer { isPlaybackPositionChange = false }
+        state = next
+    }
+
+    /// The title-to-poster index. It stays until the Library or its metadata changes.
+    func posterIndex() -> LibraryOrganizer.PosterIndex {
+        if let kept = keptPosterIndex, kept.library == state.libraryItems, kept.metadata == state.metadata { return kept.index }
+        let index = LibraryOrganizer.PosterIndex(library: state.libraryItems, metadata: state.metadata)
+        keptPosterIndex = (state.libraryItems, state.metadata, index)
+        return index
+    }
+
     func scheduleChangeNotification() {
+        if !isPlaybackPositionChange { hasPendingContentChange = true }
         guard !changeNotificationScheduled else { return }
         changeNotificationScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             changeNotificationScheduled = false
-            NotificationCenter.default.post(name: Self.didChange, object: self)
+            let isPlaybackOnly = !hasPendingContentChange
+            hasPendingContentChange = false
+            NotificationCenter.default.post(
+                name: Self.didChange, object: self, userInfo: [Self.isPlaybackOnlyKey: isPlaybackOnly]
+            )
         }
     }
 

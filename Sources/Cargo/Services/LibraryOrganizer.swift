@@ -142,30 +142,59 @@ enum LibraryOrganizer {
     /// Parses a TV episode identity from a filename or transfer release name,
     /// whether or not it carries a video file extension.
     static func parsedEpisode(from name: String) -> (showTitle: String, year: Int?, season: Int, episode: Int)? {
-        let safeName = safeFilename(name)
-        guard let marker = episodeMarker(in: safeName),
-              let (season, episode) = LibraryIndex.seasonEpisode(from: safeName) else {
-            return nil
+        parsedEpisodes.value(for: name) { name in
+            let safeName = safeFilename(name)
+            guard let marker = episodeMarker(in: safeName),
+                  let (season, episode) = LibraryIndex.seasonEpisode(from: safeName) else {
+                return nil
+            }
+            let showDisplay = normalizedShowTitle(marker.prefix)
+            guard !showDisplay.isEmpty else { return nil }
+            let (title, year) = LibraryIndex.titleAndYear(from: showDisplay)
+            guard !title.isEmpty else { return nil }
+            return (showTitle: title, year: year, season: season, episode: episode)
         }
-        let showDisplay = normalizedShowTitle(marker.prefix)
-        guard !showDisplay.isEmpty else { return nil }
-        let (title, year) = LibraryIndex.titleAndYear(from: showDisplay)
-        guard !title.isEmpty else { return nil }
-        return (showTitle: title, year: year, season: season, episode: episode)
     }
+
+    private static let parsedEpisodes =
+        CargoNameMemo<(showTitle: String, year: Int?, season: Int, episode: Int)?>()
 
     /// The title shown in media lists. Release metadata such as `[BluRay]`,
     /// resolution, codec and release-group tags are implementation details,
     /// not the title the user is looking for.
     static func displayTitle(for fileName: String) -> String {
-        let safeName = safeFilename(fileName)
-        if let episode = episodeMarker(in: safeName) {
-            let showName = normalizedShowTitle(episode.prefix)
-            if !showName.isEmpty { return "\(showName) · \(episode.marker)" }
+        displayTitles.value(for: fileName) { fileName in
+            let safeName = safeFilename(fileName)
+            if let episode = episodeMarker(in: safeName) {
+                let showName = normalizedShowTitle(episode.prefix)
+                if !showName.isEmpty { return "\(showName) · \(episode.marker)" }
+            }
+            return movieTitle(from: CargoRemoteMediaTitle.releaseStem(safeName))
         }
-
-        return movieTitle(from: CargoRemoteMediaTitle.releaseStem(safeName))
     }
+
+    private static let displayTitles = CargoNameMemo<String>()
+
+    /// What a release name says about its title: the normalized title, the year, and if it is an episode.
+    struct ReleaseTitle: Sendable {
+        let title: String
+        let year: Int?
+        let isEpisode: Bool
+    }
+
+    static func releaseTitle(of name: String) -> ReleaseTitle {
+        if let episode = parsedEpisode(from: name) {
+            return ReleaseTitle(
+                title: CargoTitleMatch.normalize(episode.showTitle), year: episode.year, isEpisode: true
+            )
+        }
+        return movieReleaseTitles.value(for: name) { name in
+            let (title, year) = LibraryIndex.titleAndYear(from: displayTitle(for: name))
+            return ReleaseTitle(title: CargoTitleMatch.normalize(title), year: year, isEpisode: false)
+        }
+    }
+
+    private static let movieReleaseTitles = CargoNameMemo<ReleaseTitle>()
 
     static func posterURL(
         for fileName: String,
@@ -176,14 +205,56 @@ enum LibraryOrganizer {
     }
 
     /// The poster rule with every title normalized once. The snapshot asks it
-    /// for each transfer, file and copy job, so a lookup only compares strings.
+    /// for each transfer, file and copy job. A title matches when one name holds
+    /// the other as a run of whole words, so a lookup compares only the titles
+    /// that share a word with it. The index remembers every answer.
     struct PosterIndex {
-        private let library: [(title: String, poster: URL?)]
-        private let metadata: [(title: String, poster: URL?)]
+        private struct Titles {
+            private var entries: [(title: String, poster: URL?)] = []
+            private var byFirstWord: [Substring: [Int]] = [:]
+            private var byWord: [Substring: [Int]] = [:]
+
+            init(_ titles: [(title: String, poster: URL?)]) {
+                entries = titles
+                for (index, entry) in titles.enumerated() {
+                    let words = entry.title.split(separator: " ")
+                    guard let first = words.first else { continue }
+                    byFirstWord[first, default: []].append(index)
+                    for word in Set(words) { byWord[word, default: []].append(index) }
+                }
+            }
+
+            /// The first entry that matches, in the order of the list.
+            func first(matching needle: String) -> (title: String, poster: URL?)? {
+                let words = needle.split(separator: " ")
+                guard let first = words.first else { return nil }
+                let paddedNeedle = " \(needle) "
+                var best: Int?
+                // Titles that hold the needle, then titles that the needle holds.
+                for index in byWord[first] ?? [] where " \(entries[index].title) ".contains(paddedNeedle) {
+                    best = index
+                    break
+                }
+                for word in Set(words) {
+                    for index in byFirstWord[word] ?? [] {
+                        if let best, index >= best { break }
+                        if paddedNeedle.contains(" \(entries[index].title) ") {
+                            best = index
+                            break
+                        }
+                    }
+                }
+                return best.map { entries[$0] }
+            }
+        }
+
+        private let library: Titles
+        private let metadata: Titles
+        private let found = CargoNameMemo<URL?>()
 
         init(library: [LibraryItem], metadata: [String: TMDBMetadata]) {
-            self.library = library.map { (CargoTitleMatch.normalize($0.displayTitle), metadata[$0.id]?.posterURL) }
-            self.metadata = metadata.values.map { (CargoTitleMatch.normalize($0.title), $0.posterURL) }
+            self.library = Titles(library.map { (CargoTitleMatch.normalize($0.displayTitle), metadata[$0.id]?.posterURL) })
+            self.metadata = Titles(metadata.values.map { (CargoTitleMatch.normalize($0.title), $0.posterURL) })
         }
 
         func posterURL(for fileName: String) -> URL? {
@@ -191,22 +262,20 @@ enum LibraryOrganizer {
         }
 
         func posterURL(forTitle wanted: String) -> URL? {
-            let needle = CargoTitleMatch.normalize(wanted)
-            func matches(_ title: String) -> Bool {
-                (!needle.isEmpty && " \(title) ".contains(" \(needle) "))
-                    || (!title.isEmpty && " \(needle) ".contains(" \(title) "))
+            found.value(for: wanted) { wanted in
+                let needle = CargoTitleMatch.normalize(wanted)
+                if let poster = library.first(matching: needle)?.poster { return poster }
+                return metadata.first(matching: needle)?.poster
             }
-            if let item = library.first(where: { matches($0.title) }), let poster = item.poster {
-                return poster
-            }
-            return metadata.first(where: { matches($0.title) })?.poster
         }
     }
 
+    private static let episodeMarkerPattern = try! NSRegularExpression(
+        pattern: #"(?i)s(\d{1,2})e\d{1,3}(?:[-.]e?\d{1,3})?(?=[^0-9]|$)"#
+    )
+
     private static func episodeMarker(in fileName: String) -> (season: Int, marker: String, prefix: String)? {
-        let expression = #"(?i)s(\d{1,2})e\d{1,3}(?:[-.]e?\d{1,3})?(?=[^0-9]|$)"#
-        guard let regex = try? NSRegularExpression(pattern: expression),
-              let match = regex.firstMatch(
+        guard let match = episodeMarkerPattern.firstMatch(
                   in: fileName,
                   range: NSRange(fileName.startIndex..., in: fileName)
               ),

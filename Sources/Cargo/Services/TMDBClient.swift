@@ -211,16 +211,19 @@ struct TMDBClient: Sendable {
         }
     }
 
-    private static func isEpisodeAired(_ airDate: String?, today: Date) -> Bool {
-        guard let airDate else { return false }
+    static func isEpisodeAired(_ airDate: String?, today: Date) -> Bool {
+        guard let airDate, let parsedDate = airDateFormatter.date(from: airDate) else { return false }
+        return parsedDate <= today
+    }
+
+    private static let airDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .iso8601)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
-        guard let parsedDate = formatter.date(from: airDate) else { return false }
-        return parsedDate <= today
-    }
+        return formatter
+    }()
 
     func imdbLiteSearch(_ request: CargoIMDbLiteSearchRequest) async throws -> CargoIMDbLiteSearchPage {
         if let id = request.genreID ?? request.companyID {

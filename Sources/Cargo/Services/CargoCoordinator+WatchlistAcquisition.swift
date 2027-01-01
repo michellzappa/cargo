@@ -2,94 +2,13 @@ import CargoRemoteKit
 import Foundation
 
 extension CargoState {
+    /// For one title. A list of titles builds one `CargoWatchlistIndex`.
     func libraryItem(matching item: IMDbWatchlistItem) -> LibraryItem? {
-        let titleMetadata = metadata[item.id]
-        let kind: LibraryItem.Kind? = switch titleMetadata?.mediaType.rawValue ?? item.titleType {
-        case "tv", "tvSeries", "tvMiniSeries": .show
-        case "movie", "tvMovie", "video": .movie
-        default: nil
-        }
-        // A downloaded video never matches a Watchlist title.
-        let candidates = libraryItems.filter { $0.kind != .video && (kind == nil || $0.kind == kind) }
-        if let match = candidates.first(where: { metadata[$0.id]?.imdbID == item.id }) { return match }
-        if let titleMetadata, let match = candidates.first(where: {
-            guard let entry = metadata[$0.id] else { return false }
-            return entry.mediaType == titleMetadata.mediaType && entry.tmdbID == titleMetadata.tmdbID
-        }) { return match }
-
-        let title = CargoTitleMatch.normalize(item.title)
-        guard !title.isEmpty else { return nil }
-        let matches = candidates.filter { candidate in
-            if let entry = metadata[candidate.id] {
-                if let imdbID = entry.imdbID, imdbID != item.id { return false }
-                if let titleMetadata, entry.tmdbID != titleMetadata.tmdbID { return false }
-            }
-            return CargoTitleMatch.normalize(candidate.title) == title
-                && (item.year == nil || candidate.year == nil || item.year == candidate.year)
-        }
-        return Set(matches.map(\.id)).count == 1 ? matches.first : nil
+        CargoWatchlistIndex(self).libraryItem(matching: item)
     }
 
     func watchlistProgress(for item: IMDbWatchlistItem, libraryAvailable: Bool? = nil) -> CargoWatchlistProgress {
-        let acquisition = watchlistAcquisitions.values.filter { $0.imdbID == item.id }
-            .max { $0.requestedAt < $1.requestedAt }
-        let transfer = acquisition?.transferID.flatMap { id in transfers.first { $0.id == id } }
-        let linkedFiles = acquisition?.fileIDs ?? []
-        let linkedMovieIsInLibrary = !linkedFiles.isEmpty && settings.libraryRootPath.map { root in
-            let prefix = root.hasSuffix("/") ? root : root + "/"
-            return localJobs.contains { job in
-                guard job.status == .completed, linkedFiles.contains(job.remoteFileID),
-                      let destination = job.destination, destination.hasPrefix(prefix) else { return false }
-                let path = String(destination.dropFirst(prefix.count))
-                return libraryItems.contains { $0.kind == .movie && $0.relativePath == path }
-            }
-        } == true
-        if linkedMovieIsInLibrary || libraryItem(matching: item) != nil {
-            return libraryAvailable == false ? .libraryOffline : .inLibrary
-        }
-
-        let jobs = localJobs.filter {
-            $0.status != .completed && (linkedFiles.contains($0.remoteFileID) || item.matchesRelease($0.name))
-        }
-        if jobs.contains(where: { $0.status == .needsReview }) { return .inInbox }
-        if jobs.contains(where: { [.queued, .downloading, .importing].contains($0.status) }) { return .syncing }
-        if remoteMediaFiles.contains(where: { linkedFiles.contains($0.id) || item.matchesRelease($0.name) }) {
-            return .available
-        }
-        if let transfer {
-            switch transfer.status {
-            case .waiting, .downloading, .unknown: return .transferring
-            case .seeding, .completed:
-                if transfer.fileID != nil && transfer.userFileExists != false { return .available }
-            case .failed, .cancelled: return .failed
-            }
-        }
-        if let acquisition {
-            if acquisition.transferID == nil { return .submissionUncertain }
-            if !acquisition.hasSeenTransfer { return .transferring }
-        }
-        if transfers.contains(where: { [.waiting, .downloading].contains($0.status) && item.matchesRelease($0.name) }) {
-            return .transferring
-        }
-        if jobs.contains(where: { $0.status == .failed }) { return .failed }
-        if libraryAvailable == false && (settings.libraryRootPath != nil || settings.libraryRootBookmark != nil) { return .libraryOffline }
-        return .wanted
-    }
-}
-
-private extension IMDbWatchlistItem {
-    func matchesRelease(_ name: String) -> Bool {
-        let title: String
-        let releaseYear: Int?
-        if let episode = LibraryOrganizer.parsedEpisode(from: name) {
-            guard titleType != "movie", titleType != "tvMovie" else { return false }
-            title = episode.showTitle
-            releaseYear = episode.year
-        } else {
-            (title, releaseYear) = LibraryIndex.titleAndYear(from: LibraryOrganizer.displayTitle(for: name))
-        }
-        return CargoTitleMatch.normalize(title) == CargoTitleMatch.normalize(self.title)
-            && (year == nil || releaseYear == nil || year == releaseYear)
+        CargoWatchlistIndex(self).progress(for: item, libraryAvailable: libraryAvailable)
     }
 }
 
@@ -103,9 +22,11 @@ extension CargoCoordinator {
         activePersonalWatchlist(for: clientID)?.items ?? state.imdbWatchlistItems
     }
 
-    func watchlistProgress(for item: IMDbWatchlistItem) -> CargoWatchlistProgress {
+    func watchlistProgress(for item: IMDbWatchlistItem, in index: CargoWatchlistIndex? = nil) -> CargoWatchlistProgress {
         let hasLibrary = state.settings.libraryRootPath != nil || state.settings.libraryRootBookmark != nil
-        return state.watchlistProgress(for: item, libraryAvailable: watchlistLibraryAvailable ?? (hasLibrary ? false : nil))
+        return (index ?? CargoWatchlistIndex(state)).progress(
+            for: item, libraryAvailable: watchlistLibraryAvailable ?? (hasLibrary ? false : nil)
+        )
     }
 
     func dashboardWatchlistProgress(for item: IMDbWatchlistItem, state: CargoState) -> CargoWatchlistProgress {
