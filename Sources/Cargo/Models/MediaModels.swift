@@ -350,8 +350,10 @@ struct CargoSettings: Codable, Equatable, Sendable {
     var theaterDefaultMaxUniqueViewers: Int
     /// Whether new Theater links allow downloading the file by default.
     var theaterDefaultAllowDownload: Bool
-    /// Moves titles that everyone has watched to the Trash after a wait. On by default.
+    /// Moves watched titles to the Trash after a wait. Off by default.
     var libraryCleanup: CargoCleanupSettings
+    /// True once the one-time migration that turned off automatic watched clean-up has run.
+    var libraryCleanupOffMigrated: Bool = true
 
     static let refreshIntervalChoices = [1, 5, 10, 30]
 
@@ -469,6 +471,7 @@ struct CargoSettings: Codable, Equatable, Sendable {
         case theaterDefaultMaxUniqueViewers
         case theaterDefaultAllowDownload
         case libraryCleanup
+        case libraryCleanupOffMigrated
     }
 
     init(from decoder: Decoder) throws {
@@ -521,7 +524,14 @@ struct CargoSettings: Codable, Equatable, Sendable {
         theaterDefaultMaxViews = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultMaxViews) ?? 10
         theaterDefaultMaxUniqueViewers = try container.decodeIfPresent(Int.self, forKey: .theaterDefaultMaxUniqueViewers) ?? 5
         theaterDefaultAllowDownload = try container.decodeIfPresent(Bool.self, forKey: .theaterDefaultAllowDownload) ?? true
-        libraryCleanup = try container.decodeIfPresent(CargoCleanupSettings.self, forKey: .libraryCleanup) ?? CargoCleanupSettings()
+        let storedCleanup = try container.decodeIfPresent(CargoCleanupSettings.self, forKey: .libraryCleanup) ?? CargoCleanupSettings()
+        let cleanupOffDone = try container.decodeIfPresent(Bool.self, forKey: .libraryCleanupOffMigrated) ?? false
+        if cleanupOffDone {
+            libraryCleanup = storedCleanup
+        } else {
+            libraryCleanup = CargoCleanupSettings(enabled: false, waitDays: storedCleanup.waitDays, cleanupActiveSince: nil)
+        }
+        libraryCleanupOffMigrated = true
     }
 
     var defaultTheaterOptions: TheaterCreateOptions {

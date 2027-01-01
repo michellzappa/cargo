@@ -35,14 +35,14 @@ final class CLICommandTests: XCTestCase {
     func testSettingKeysReadAndChangeSettings() throws {
         var settings = CargoSettings()
         for (key, raw) in [
-            (CargoSettingKey.cleanupWaitDays, "14"), (.cleanupEnabled, "off"), (.notificationsEnabled, "no"),
+            (CargoSettingKey.cleanupWaitDays, "14"), (.cleanupEnabled, "on"), (.notificationsEnabled, "no"),
             (.theaterPort, "40000"), (.theaterDefaultViews, "0"), (.refreshMinutes, "5"), (.subtitleLanguage, "NL")
         ] {
             guard case .settings(let mutate) = try key.change(from: raw) else { return XCTFail("\(key) is a plain setting.") }
             mutate(&settings)
         }
         XCTAssertEqual(CargoSettingKey.cleanupWaitDays.value(in: settings), .int(14))
-        XCTAssertEqual(CargoSettingKey.cleanupEnabled.value(in: settings), .bool(false))
+        XCTAssertEqual(CargoSettingKey.cleanupEnabled.value(in: settings), .bool(true))
         XCTAssertEqual(CargoSettingKey.notificationsEnabled.value(in: settings), .bool(false))
         XCTAssertEqual(CargoSettingKey.theaterPort.value(in: settings), .int(40000))
         XCTAssertEqual(CargoSettingKey.theaterDefaultViews.value(in: settings), .int(0))

@@ -238,10 +238,11 @@ final class CargoLibraryCleanupTests: XCTestCase {
     }
 
     func testSettingsClampAndDecodeDefaults() throws {
+        XCTAssertFalse(CargoCleanupSettings().enabled)
         XCTAssertEqual(CargoCleanupSettings(enabled: true, waitDays: 0).waitDays, 1)
         XCTAssertEqual(CargoCleanupSettings(enabled: true, waitDays: 9_999).waitDays, 365)
         let empty = try JSONDecoder().decode(CargoCleanupSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(empty, CargoCleanupSettings(enabled: true, waitDays: 30))
+        XCTAssertEqual(empty, CargoCleanupSettings(enabled: false, waitDays: 30))
     }
 
     func testReportRoundTrips() throws {
