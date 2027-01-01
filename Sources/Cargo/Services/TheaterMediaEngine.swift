@@ -940,6 +940,8 @@ actor TheaterMediaEngine {
 
         // Wait up to 12 seconds for the playlist and first segment to appear.
         for _ in 0..<60 {
+            // A screen waits for this run, so it is not idle.
+            hlsSessions[sessionKey]?.touch()
             if let data = try? Data(contentsOf: playlist),
                let text = String(data: data, encoding: .utf8),
                text.contains(".ts") {
