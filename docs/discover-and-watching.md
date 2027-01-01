@@ -18,7 +18,7 @@ Discover lets you browse Movies and TV without clutter:
 
 Discover has a **Film Lists** source group with three lists: **Criterion Collection** (spine numbers), **Letterboxd Top 500** (narrative films) and **IMDb Top 250**.
 
-- A list shows in full, in rank or spine order, including films you do not have. Each poster line starts with the rank ("#12") or the spine ("Spine 12"). The heading counts the films in your Library and the films you watched.
+- Discover shows films matched to TMDB in rank or spine order, including films you do not have. Each poster line starts with the rank ("#12") or the spine ("Spine 12"). The heading counts the films in your Library and the films you watched.
 - A title page names each list that holds the film, with the rank or spine.
 - **Film List** in the Library filter shows only the films of one list, in list order. It combines with Hide Watched and the other filters on Mac and iPhone. Apple TV has it on the movie grid and the movie shelves.
 - **Unwatched** rows, one per list, show the films you have and have not watched. Apple TV shows them on Home. The Mac and the iPhone show them on the Library page.
