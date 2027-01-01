@@ -33,6 +33,8 @@ enum CargoTVOSTheme {
     static let posterWidth: CGFloat = 260
     static let posterHeight: CGFloat = 390
     static let itemSpacing: CGFloat = 32
+    /// The space at each side of the text of a tab. See `cargoTabButtonStyle(isSelected:)`.
+    static let tabPadding: CGFloat = 24
     /// Between the rows of a grid. Tighter than the HIG asks, because the screen is large and
     /// the person wants more titles on it.
     static let rowSpacing: CGFloat = 56
@@ -151,6 +153,12 @@ extension View {
     /// The capsule for every other action, using the unified gold focus outline and halo.
     func cargoSecondaryButtonStyle() -> some View {
         buttonStyle(CargoTVOSCapsuleButtonStyle(isPrimary: false))
+    }
+
+    /// A tab that changes what the row below it shows. Plain text with a gold line under the
+    /// selected one, so it does not look like an action.
+    func cargoTabButtonStyle(isSelected: Bool) -> some View {
+        buttonStyle(CargoTVOSTabButtonStyle(isSelected: isSelected))
     }
 
     /// The background behind a whole screen: the moving one, or near-black.
@@ -275,6 +283,9 @@ private struct CargoTVOSCapsuleSurface: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CargoTVOSFocusStyle.storageKey) private var style = CargoTVOSFocusStyle.both
+    /// Taller than any one-line label or symbol in `.callout`, so a short symbol such as the
+    /// ellipsis does not make a lower capsule than its neighbors. A two-line label still grows.
+    @ScaledMetric(relativeTo: .callout) private var contentHeight: CGFloat = 42
 
     func body(content: Content) -> some View {
         let lineWidth: CGFloat = contrast == .increased ? 7 : 5
@@ -288,6 +299,7 @@ private struct CargoTVOSCapsuleSurface: ViewModifier {
         content
             .font(.callout.weight(.semibold))
             .foregroundStyle(foreground)
+            .frame(minHeight: contentHeight)
             .padding(.horizontal, 28)
             .padding(.vertical, 16)
             .background(fill, in: Capsule())
@@ -320,6 +332,40 @@ private struct CargoTVOSCapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .modifier(CargoTVOSCapsuleSurface(isPrimary: isPrimary, isPressed: configuration.isPressed))
+    }
+}
+
+private struct CargoTVOSTabSurface: ViewModifier {
+    let isSelected: Bool
+    @Environment(\.isFocused) private var isFocused
+
+    func body(content: Content) -> some View {
+        content
+            .font(.cargoSection)
+            .foregroundStyle(isSelected || isFocused ? .primary : .secondary)
+            .padding(.horizontal, CargoTVOSTheme.tabPadding)
+            .padding(.vertical, 12)
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(CargoTVOSTheme.accent)
+                    .frame(height: 4)
+                    .padding(.horizontal, CargoTVOSTheme.tabPadding)
+                    .opacity(isSelected && !isFocused ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .background(.white.opacity(isFocused ? 0.20 : 0), in: Capsule())
+            .contentShape(.hoverEffect, Capsule())
+            .cargoFocusGlow(Capsule())
+    }
+}
+
+private struct CargoTVOSTabButtonStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(CargoTVOSTabSurface(isSelected: isSelected))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
     }
 }
 

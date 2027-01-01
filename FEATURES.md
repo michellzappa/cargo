@@ -157,7 +157,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | iPhone as a screen that others control | ✓ | ✓ | – | ✓ | cargo#65 |
 | Profiles on Apple TV | – | – | – | – | Not planned (cargo#175): one household. tvOS profiles have no effect. cargo#175 |
 | Soft gold focus glow behind the active title | – | – | ✓ | – | cargo#268 |
-| Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ✓ | – | Continue Watching lists a title after 30 seconds of play, drops it 2 minutes from the end or after 7 idle days, and brings a show back with a new episode (CargoContinueWatching). cargo#209, cargo#201, cargo#291 |
+| Home rows: Continue Watching, Leaving Soon, Recently Added | – | – | ✓ | – | Continue Watching lists a title after 30 seconds of play, drops it in its last tenth or after 7 idle days (2 when it is still in its first tenth), and brings a show back with a new episode (CargoContinueWatching). cargo#209, cargo#201, cargo#291 |
 
 ## Get and releases
 

@@ -1010,12 +1010,13 @@ final class CargoClientModel {
             && details.tmdbID == tmdbID
     }
 
-    func releaseSearch(query: String) async throws -> CargoRemoteSearchState {
+    /// The releases that fit, best first, and the number Chill returned before Cargo removed the rest.
+    func releaseSearch(query: String) async throws -> (releases: [CargoRemoteSearchResult], found: Int) {
         guard let api, isConnected else { throw WatchlistConnectionError.offline }
         let state = try await api.search(query: query)
-        return CargoRemoteSearchState(
-            query: state.query, status: state.status,
-            results: CargoReleaseRanking.ranked(state.results, hardwareProfile: snapshot?.hardwareQualityProfile)
+        return (
+            CargoReleaseRanking.ranked(state.results, hardwareProfile: snapshot?.hardwareQualityProfile),
+            state.results.count
         )
     }
 

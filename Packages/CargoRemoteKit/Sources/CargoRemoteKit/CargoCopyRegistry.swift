@@ -218,6 +218,22 @@ extension CargoEmptyState {
     static let noMatch = "No titles match this filter."
     static let logWatch = "Mark a title or episode as watched to log it here."
 
+    /// A release list with no rows. `found` is the number of releases Chill returned, before Cargo removed the
+    /// ones that do not fit, so the text never says that Chill has nothing when it has something.
+    public static func releases(query: String?, found: Int, better: CargoBetterRelease?) -> CargoEmptyState {
+        let symbol = "magnifyingglass"
+        guard found > 0 else {
+            return CargoEmptyState("No releases found", query.map { "Chill has nothing for \($0)." }, symbol)
+        }
+        let count = found == 1 ? "1 release" : "\(found) releases"
+        if better != nil {
+            return CargoEmptyState("Nothing beats your file", "Chill has \(count), none better than yours.", symbol)
+        }
+        return CargoEmptyState(
+            "No release fits", "Chill has \(count), but none matches this title and your quality settings.", symbol
+        )
+    }
+
     /// The catalog: one entry per list, in sentence case on every platform.
     public static func make(_ list: CargoEmptyList, _ context: CargoEmptyContext = CargoEmptyContext()) -> CargoEmptyState {
         switch list {
@@ -286,7 +302,7 @@ extension CargoEmptyState {
         case .discover:
             return CargoEmptyState("No titles found", nil, "film")
         case .releases:
-            return CargoEmptyState("No releases found", nil, "magnifyingglass")
+            return releases(query: context.query, found: 0, better: nil)
         case .putioFolder:
             return CargoEmptyState("No files in this folder", nil, "folder")
         case .devices:
@@ -351,6 +367,15 @@ public enum CargoErrorCopy {
 
     /// "Couldn’t load more".
     public static let couldntLoadMore = couldntLoad("more")
+
+    /// A Chill search that failed. `reason` gives the line below it.
+    public static let chillSearchFailed = "Couldn\u{2019}t search Chill"
+
+    /// The line below an error title. A network error says what to check on the Mac. Every other error
+    /// carries its own sentence, for example the answer of Chill.
+    public static func reason(_ error: Error, residentName: String?) -> String {
+        error is URLError ? cantReachWithHint(residentName) : error.localizedDescription
+    }
 
     /// A search that cannot run, because the resident does not answer.
     public static let searchUnavailable = "Search is not available"

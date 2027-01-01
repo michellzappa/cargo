@@ -379,7 +379,8 @@ struct CargoIMDbLiteChillSearchResultsView: View {
     /// Runs after a release goes to Put.io, for example to go back to the title page.
     var onSent: (() -> Void)? = nil
 
-    @State private var results: CargoRemoteSearchState?
+    @State private var results: [CargoRemoteSearchResult]?
+    @State private var found = 0
     @State private var error: String?
     @State private var sendingID: String?
     @State private var sentID: String?
@@ -392,26 +393,27 @@ struct CargoIMDbLiteChillSearchResultsView: View {
                     Text(betterThan?.headline ?? "Releases for \(query)")
                         .font(.title3.weight(.semibold))
                     Spacer()
-                    if let results, !results.results.isEmpty {
+                    if let results, !results.isEmpty {
                         CargoReleaseListMenu(
-                            available: CargoReleaseListMenu.filters(for: results.results),
+                            available: CargoReleaseListMenu.filters(for: results),
                             filter: $releaseFilter, sort: $releaseSort
                         )
                     }
                 }
                 if let error {
                     ContentUnavailableView {
-                        Label("Couldn’t search Chill", systemImage: "magnifyingglass")
+                        Label(CargoErrorCopy.chillSearchFailed, systemImage: "magnifyingglass")
                     } description: {
                         Text(error)
                     } actions: {
                         Button(CargoErrorCopy.retry) { Task { await load() } }
                     }
                 } else if let results {
-                    if results.results.isEmpty {
-                        ContentUnavailableView(CargoEmptyState.make(.releases).title, systemImage: CargoEmptyState.make(.releases).symbol, description: Text(betterThan == nil ? query : "Nothing beats your file"))
+                    if results.isEmpty {
+                        let empty = CargoEmptyState.releases(query: query, found: found, better: betterThan)
+                        ContentUnavailableView(empty.title, systemImage: empty.symbol, description: Text(empty.detail ?? ""))
                     } else {
-                        ForEach(CargoReleaseListMenu.shown(results.results, filter: releaseFilter, sort: releaseSort)) { result in
+                        ForEach(CargoReleaseListMenu.shown(results, filter: releaseFilter, sort: releaseSort)) { result in
                             CargoReleaseRowView(release: result, state: sendState(result)) { send(result) }
                                 .padding(.vertical, 2)
                             Divider()
@@ -441,18 +443,11 @@ struct CargoIMDbLiteChillSearchResultsView: View {
         do {
             let loaded = try await model.releaseSearch(query: query)
             guard !Task.isCancelled else { return }
-            if let betterThan {
-                // The same state with only the releases that beat the file.
-                results = CargoRemoteSearchState(
-                    query: loaded.query, status: loaded.status,
-                    results: betterThan.filter(loaded.results, profile: model.snapshot?.hardwareQualityProfile)
-                )
-            } else {
-                results = loaded
-            }
+            found = loaded.found
+            results = betterThan?.filter(loaded.releases, profile: model.snapshot?.hardwareQualityProfile) ?? loaded.releases
         } catch {
             guard !Task.isCancelled else { return }
-            self.error = error.localizedDescription
+            self.error = CargoErrorCopy.reason(error, residentName: model.residentDisplayName)
         }
     }
 

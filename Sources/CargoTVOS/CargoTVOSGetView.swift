@@ -17,6 +17,8 @@ struct CargoTVOSGetTitleView: View {
     let hit: CargoIMDbLiteSearchHit
 
     @State private var detail: CargoIMDbLiteTitle?
+    /// True when the details loaded or failed. Until then the page does not know if there is a backdrop.
+    @State private var detailSettled = false
     @State private var availability: CargoTitleAvailability?
     @State private var releaseRequest: CargoTVOSReleaseRequest?
     /// True from a trailer start until its player closes, so focus can go back to the artwork.
@@ -95,6 +97,8 @@ struct CargoTVOSGetTitleView: View {
             if let loaded = try? await model.titleDetail(key: hit.id), loaded.tmdbID == hit.tmdbID {
                 detail = loaded
             }
+            guard !Task.isCancelled else { return }
+            detailSettled = true
         }
         .task(id: hit.id) {
             guard hit.mediaType == .movie || hit.mediaType == .tv else { return }
@@ -134,9 +138,10 @@ struct CargoTVOSGetTitleView: View {
     }
 
     private var hero: some View {
-        let hasBackdrop = CargoTVOSTheme.imageURL(detail?.backdropURL, width: "w1280") != nil
+        // The poster stands in for a missing backdrop, so it waits until the details say there is none.
+        let showsPoster = detailSettled && CargoTVOSTheme.imageURL(detail?.backdropURL, width: "w1280") == nil
         return HStack(alignment: .bottom, spacing: 56) {
-            if !hasBackdrop {
+            if showsPoster {
                 CargoTVOSArtwork(
                     url: CargoTVOSTheme.imageURL(hit.posterURL, width: "w500"),
                     symbol: hit.mediaType == .movie ? "film" : "tv"
@@ -501,6 +506,8 @@ struct CargoTVOSReleaseListView: View {
     let request: CargoTVOSReleaseRequest
 
     @State private var releases: [CargoRemoteSearchResult]?
+    /// The number of releases Chill returned, before Cargo removed the ones that do not fit.
+    @State private var found = 0
     @State private var error: String?
     @State private var sendingID: String?
     @State private var sentID: String?
@@ -531,10 +538,13 @@ struct CargoTVOSReleaseListView: View {
                 if let releases {
                     if releases.isEmpty, error == nil {
                         VStack(alignment: .leading, spacing: 20) {
-                            Text("No releases found for \(request.query).").font(.cargoSection)
-                            Text("Try again later, or ask Cargo on \(model.residentName ?? "your Mac") to search for it.")
-                                .font(.cargoBody)
-                                .foregroundStyle(.secondary)
+                            let empty = CargoEmptyState.releases(query: request.query, found: found, better: request.better)
+                            Text(empty.title).font(.cargoSection)
+                            if let detail = empty.detail {
+                                Text(detail)
+                                    .font(.cargoBody)
+                                    .foregroundStyle(.secondary)
+                            }
                             Button("Search Again") { Task { await load() } }
                                 .cargoSecondaryButtonStyle()
                         }
@@ -645,6 +655,7 @@ struct CargoTVOSReleaseListView: View {
         do {
             let state = try await model.releaseSearch(query: request.query)
             guard !Task.isCancelled else { return }
+            found = state.results.count
             let ranked = CargoReleaseRanking.ranked(
                 state.results, imdbID: hit.imdbID, hardwareProfile: model.snapshot?.hardwareQualityProfile
             )
@@ -652,7 +663,8 @@ struct CargoTVOSReleaseListView: View {
             focusedID = releases?.first?.id
         } catch {
             guard !Task.isCancelled else { return }
-            self.error = error.localizedDescription
+            let reason = CargoErrorCopy.reason(error, residentName: model.residentName)
+            self.error = "\(CargoErrorCopy.chillSearchFailed). \(reason)"
         }
     }
 

@@ -11,6 +11,8 @@ struct CargoTVOSTitleDetailView: View {
     @Environment(CargoTVOSClientModel.self) private var model
     let item: CargoRemoteLibraryItem
 
+    /// True when the details loaded or failed. Until then the page does not know if there is a backdrop.
+    @State private var detailsSettled = false
     @State private var chosenSeason: Int?
     @State private var loadedSeasons: [Int: CargoIMDbLiteSeason] = [:]
     @State private var loadingSeason: Int?
@@ -24,6 +26,7 @@ struct CargoTVOSTitleDetailView: View {
     /// The files of this Library title (#275): the file names and their format lines (#531).
     @State private var libraryFiles: CargoLibraryFiles?
     @FocusState private var focus: Focus?
+    @FocusState private var seasonFocus: Int?
 
     private enum Focus: Hashable { case primary, trailer }
 
@@ -132,6 +135,8 @@ struct CargoTVOSTitleDetailView: View {
         }
         .task(id: item.personalTitle?.key) {
             await model.loadDetails(for: item)
+            guard !Task.isCancelled else { return }
+            detailsSettled = true
         }
         .task(id: item.personalTitle?.key) {
             if let key = item.personalTitle?.key {
@@ -221,9 +226,10 @@ struct CargoTVOSTitleDetailView: View {
     // MARK: Hero
 
     private var hero: some View {
-        let hasBackdrop = CargoTVOSTheme.imageURL(details?.backdropURL, width: "w1280") != nil
+        // The poster stands in for a missing backdrop, so it waits until the details say there is none.
+        let showsPoster = detailsSettled && CargoTVOSTheme.imageURL(details?.backdropURL, width: "w1280") == nil
         return HStack(alignment: .bottom, spacing: 56) {
-            if !hasBackdrop {
+            if showsPoster {
                 CargoTVOSArtwork(url: item.posterImageURL, symbol: item.fallbackSymbol)
                     .frame(width: CargoTVOSTheme.posterWidth, height: CargoTVOSTheme.posterHeight)
             }
@@ -440,14 +446,6 @@ struct CargoTVOSTitleDetailView: View {
         }
     }
 
-    private func seasonButtonLabel(_ season: Int, selected: Bool) -> String {
-        let base = season == 0 ? "Specials" : "\(season)"
-        if selected, let year = seasonYears[season] {
-            return "\(base) · \(year)"
-        }
-        return base
-    }
-
     private func seasonName(_ season: Int) -> String {
         let base = CargoEpisodeCode.seasonName(season)
         if let year = seasonYears[season] {
@@ -456,32 +454,40 @@ struct CargoTVOSTitleDetailView: View {
         return base
     }
 
+    /// Text tabs, so the seasons do not look like actions. The season follows the focus, as on the
+    /// tab bar: the episodes below change without a press.
     private var seasonPicker: some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal) {
-                HStack(spacing: 20) {
+                HStack(spacing: 8) {
                     ForEach(seasonNumbers, id: \.self) { season in
                         let selected = season == selectedSeason
-                        Button {
+                        Button(CargoEpisodeCode.seasonName(season)) {
                             chosenSeason = season
-                        } label: {
-                            Label {
-                                Text(seasonButtonLabel(season, selected: selected))
-                            } icon: {
-                                if selected { Image(systemName: "checkmark") }
-                            }
                         }
-                        .cargoSecondaryButtonStyle()
+                        .cargoTabButtonStyle(isSelected: selected)
+                        .focused($seasonFocus, equals: season)
                         .accessibilityLabel(seasonName(season))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .id(season)
                     }
                 }
+                // The text of the first tab starts where the line below it starts.
+                .padding(.leading, -CargoTVOSTheme.tabPadding)
             }
             .scrollClipDisabled()
             .scrollIndicators(.hidden)
             .onChange(of: selectedSeason, initial: true) { _, season in
                 if let season { reader.scrollTo(season, anchor: .center) }
+            }
+            .onChange(of: seasonFocus) { old, new in
+                guard let new, new != selectedSeason else { return }
+                if old == nil {
+                    // The focus came from another row and took the nearest tab. That is not a choice.
+                    seasonFocus = selectedSeason
+                } else {
+                    chosenSeason = new
+                }
             }
         }
     }
