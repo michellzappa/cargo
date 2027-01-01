@@ -369,6 +369,15 @@ public struct CargoTopShelfCache: Codable, Equatable, Sendable {
             .sorted { $0.updatedAt > $1.updatedAt }
             .compactMap { player -> CargoTopShelfItem? in
                 guard let id = player.libraryItemID, let library = libraryByID[id] else { return nil }
+                // Left open in the credits: the episode is over, so offer the next one.
+                // A movie, or a show with no next episode, follows the Continue Watching rule below.
+                if CargoContinueWatching.isAtEnd(position: player.positionSeconds, duration: player.durationSeconds) {
+                    guard let season = player.season, let episode = player.episode else { return nil }
+                    let ended = CargoEpisodeKey(season: season, episode: episode)
+                    guard let next = snapshot.libraryEpisodes(of: library)
+                        .first(where: { $0 > ended && !snapshot.isWatched(library, episode: $0) }) else { return nil }
+                    return item(library, season: next.season, episode: next.episode, progress: nil)
+                }
                 var fraction: Double?
                 if let duration = player.durationSeconds, duration > 0, player.positionSeconds > 0 {
                     fraction = min(max(player.positionSeconds / duration, 0), 1)
