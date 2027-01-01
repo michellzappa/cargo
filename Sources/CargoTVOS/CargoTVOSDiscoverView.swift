@@ -52,7 +52,9 @@ struct CargoTVOSDiscoverView: View {
         let catalogs = (model.snapshot?.extensionCatalogSources(for: kind) ?? []).map { source in
             (CargoDiscoverBrowser.sourceTitle(source), source)
         }
-        return candidates.filter { $0.1.isOffered(for: kind) } + catalogs
+        // The film lists show once the resident has fetched them.
+        let filmLists = (model.snapshot?.filmLists ?? []).map { ($0.list.title, CargoDiscoverQuerySource.filmList($0.list)) }
+        return (candidates + filmLists).filter { $0.1.isOffered(for: kind) } + catalogs
     }
 
     private var kindGenres: [CargoIMDbLiteGenre] {
@@ -141,7 +143,7 @@ struct CargoTVOSDiscoverView: View {
                             title: row.title, kind: kind, source: row.source,
                             seeAllTitle: [
                                 .forYou, .myServices, .free, .returning, .premieres, .onTheAir
-                            ].contains(row.source) ? row.title : nil
+                            ].contains(row.source) || row.source.isFilmList ? row.title : nil
                         )
                             .id("\(kind.rawValue)|\(row.title)")
                     }
@@ -379,6 +381,11 @@ struct CargoTVOSBrowseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 Text(route.title).font(.cargoHero)
+                if case .filmList(let list) = route.source, let progress = model.snapshot?.filmListProgress(list) {
+                    Text(progress.line)
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
                 if let cachedAt {
                     Text("Cached results from \(cachedAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.cargoMetadata)

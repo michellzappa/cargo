@@ -26,6 +26,8 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case returning
         /// A TMDB movie collection or franchise.
         case collection(Int)
+        /// A whole film list, including the films the Library does not hold.
+        case filmList(CargoFilmList)
         /// Personal recommendations built on the resident from watch history.
         case forYou(CargoDiscoverKind)
         /// A catalog of a cargo.ext.v1 extension (ADR 0004). The resident matches each item on TMDB.
@@ -50,6 +52,7 @@ enum CargoDiscoverPlan: Equatable, Sendable {
         case .person(let id, _) where query.kind == .tv: return .local(.personCredits(id))
         case .returning: return .local(.returning)
         case .collection(let id, _): return .local(.collection(id))
+        case .filmList(let list): return .local(.filmList(list))
         case .forYou: return .local(.forYou(query.kind))
         case .myServices where text.isEmpty && myServiceIDs.isEmpty: return .local(.empty)
         case .extensionCatalog(let extensionID, let catalogID, _):
@@ -115,7 +118,7 @@ enum CargoDiscoverPlan: Equatable, Sendable {
             params["with_people"] = String(id)
         case .network(let id, _):
             params["with_networks"] = String(id)
-        case .trending, .genre, .chart, .onTheAir, .returning, .collection, .forYou, .extensionCatalog:
+        case .trending, .genre, .chart, .onTheAir, .returning, .collection, .filmList, .forYou, .extensionCatalog:
             break
         }
 

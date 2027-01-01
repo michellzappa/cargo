@@ -677,27 +677,42 @@ public enum CargoLibraryCheck: String, CaseIterable, Identifiable, Sendable {
 public struct CargoLibraryFilter: Equatable, Sendable {
     public var hideWatched: Bool
     public var check: CargoLibraryCheck?
+    /// Only the films of one film list. Combines with the two above.
+    public var list: CargoFilmList?
 
+    public static let filmListTitle = "Film List"
     public static let hideWatchedTitle = "Hide Watched"
     public static let showOnlyTitle = "Show Only"
     public static let everythingTitle = "Everything"
 
-    public init(hideWatched: Bool = false, check: CargoLibraryCheck? = nil) {
+    public init(hideWatched: Bool = false, check: CargoLibraryCheck? = nil, list: CargoFilmList? = nil) {
         self.hideWatched = hideWatched
         self.check = check
+        self.list = list
     }
 
     /// True when the filter hides some rows.
-    public var isActive: Bool { hideWatched || check != nil }
+    public var isActive: Bool { hideWatched || check != nil || list != nil }
 
     /// The menu value for VoiceOver: the check, else Hide Watched, else None.
-    public var summary: String { check?.title ?? (hideWatched ? Self.hideWatchedTitle : "None") }
+    public var summary: String {
+        let parts = [list?.title, check?.title ?? (hideWatched ? Self.hideWatchedTitle : nil)].compactMap { $0 }
+        return parts.isEmpty ? "None" : parts.joined(separator: ", ")
+    }
 
     /// The order of a filtered list: under Leaving Soon the title that leaves first comes first, else the
-    /// order stays as given.
-    public func ordered<Item>(_ items: [Item], id: (Item) -> String, leavingSoon: [CargoCleanupTitle]) -> [Item] {
-        guard check == .leavingSoon else { return items }
-        let rank = Dictionary(leavingSoon.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    /// order stays as given. A film list without that check is in list order.
+    public func ordered<Item>(
+        _ items: [Item], id: (Item) -> String, leavingSoon: [CargoCleanupTitle], listRank: [String: Int] = [:]
+    ) -> [Item] {
+        let rank: [String: Int]
+        if check == .leavingSoon {
+            rank = Dictionary(leavingSoon.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        } else if list != nil {
+            rank = listRank
+        } else {
+            return items
+        }
         return items.enumerated().sorted { first, second in
             let left = rank[id(first.element)] ?? Int.max
             let right = rank[id(second.element)] ?? Int.max
@@ -709,8 +724,9 @@ public struct CargoLibraryFilter: Equatable, Sendable {
     /// `showsWhenHidingWatched` runs only while Hide Watched is on.
     public func includes(
         _ item: CargoRemoteLibraryItem, leavingSoonIDs: Set<String>, health: CargoFileHealthReport?,
-        betterVersionIDs: Set<String> = [], showsWhenHidingWatched: () -> Bool
+        betterVersionIDs: Set<String> = [], listItemIDs: Set<String> = [], showsWhenHidingWatched: () -> Bool
     ) -> Bool {
+        if list != nil, !listItemIDs.contains(item.id) { return false }
         if hideWatched, check != .leavingSoon, !showsWhenHidingWatched() { return false }
         return check?.matches(item, leavingSoonIDs: leavingSoonIDs, health: health, betterVersionIDs: betterVersionIDs) ?? true
     }

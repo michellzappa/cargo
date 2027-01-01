@@ -266,6 +266,11 @@ struct CargoTVOSTitleDetailView: View {
                         style: .tv
                     )
                 }
+                ForEach(model.snapshot?.filmListMemberships(of: item.personalTitle) ?? []) { membership in
+                    Label(membership.line, systemImage: "film.stack")
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
                 // An owned Library title that Cargo can play skips availability.
                 if let availability, CargoTitleAvailability.showsOnTitlePage(state: model.titleState(for: item)) {
                     CargoProviderChipsView(chips: availability.chips(), style: .tv, opensLinks: false)

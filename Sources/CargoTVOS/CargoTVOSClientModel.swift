@@ -438,6 +438,8 @@ final class CargoTVOSClientModel {
 
     /// Discover hides what the shared visibility rule hides. The state is live, so a title leaves at once.
     func isVisibleInDiscover(_ hit: CargoIMDbLiteSearchHit, showWatched: Bool) -> Bool {
+        // A film list shows every film, watched ones too.
+        if hit.rankLabel != nil { return true }
         guard let state = snapshot?.titleState(for: hit.personalTitle) else { return true }
         return CargoTitleVisibility.isVisible(state, in: .discover, showWatched: showWatched)
     }

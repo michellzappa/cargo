@@ -1002,6 +1002,14 @@ ADR 0003 (`docs/adr/0003-youtube-discovery.md`) is the spec. Every number sits i
   a channel or a playlist, the daily cost line) live in `CargoYouTubeSeeds.swift`. Removing a seed goes
   through `CargoUndoQueue` (`.discoverSeed`).
 
+## Film lists
+
+Criterion Collection, Letterboxd Top 500 and IMDb Top 250. The code says "film list", because "collection" is a TMDB franchise. The shared rules (ranks, matching, progress, refresh policy) are `CargoFilmLists.swift` in CargoRemoteKit, and the apps only render them. The resident's `CargoFilmListService` fetches once a week, keeps the last good copy in `Application Support/Cargo/film-lists.json` and puts the lists in the snapshot. A list never starts a search or a download.
+
+- Sources: Wikidata P12279 for Criterion (criterion.com answers 403), the official Letterboxd list and film pages (one page per second, each film page once), and `chartTitles` on the IMDb GraphQL API (the imdb.com chart page is a JavaScript challenge). Do not fetch these pages from a shell.
+- A fetch replaces the saved list only when `CargoFilmListRefreshPolicy.accepts` takes its length.
+- `cargoctl film-lists [refresh]` and MCP `cargo_film_lists`. Failures are in the `film-lists` log category.
+
 ## Shelves
 
 A shelf is a folder under the library root with a stable ID, a media type and

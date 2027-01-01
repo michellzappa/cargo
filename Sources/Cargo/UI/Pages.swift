@@ -1833,17 +1833,20 @@ final class LibraryPageViewController: PageViewController {
     /// Hide Watched and the Show Only check, the same filter menu as the iPhone (`CargoLibraryFilter`).
     private var libraryFilter = CargoLibraryFilter(
         hideWatched: UserDefaults.standard.bool(forKey: "cargo.library.hideWatched"),
-        check: UserDefaults.standard.string(forKey: "cargo.library.check").flatMap(CargoLibraryCheck.init(rawValue:))
+        check: UserDefaults.standard.string(forKey: "cargo.library.check").flatMap(CargoLibraryCheck.init(rawValue:)),
+        list: UserDefaults.standard.string(forKey: "cargo.library.filmList").flatMap(CargoFilmList.init(rawValue:))
     ) {
         didSet {
             UserDefaults.standard.set(libraryFilter.hideWatched, forKey: "cargo.library.hideWatched")
             UserDefaults.standard.set(libraryFilter.check?.rawValue, forKey: "cargo.library.check")
+            UserDefaults.standard.set(libraryFilter.list?.rawValue, forKey: "cargo.library.filmList")
             reload()
         }
     }
 
     private lazy var filterButton = LibraryFilterPullDownButton(
         current: { [weak self] in self?.libraryFilter ?? CargoLibraryFilter() },
+        lists: { [weak self] in self?.coordinator.filmLists.map(\.list) ?? [] },
         onChange: { [weak self] in self?.libraryFilter = $0 }
     )
 
@@ -2376,7 +2379,30 @@ final class LibraryPageViewController: PageViewController {
         if selectedShelfID != nil {
             return shelfSections(ordered(visible), row: row)
         }
-        return [ListSection(rows: ordered(visible).map(row))]
+        return librarySections(ordered(visible).map(row), state: state, row: row)
+    }
+
+    /// The Movies tab with no search and no filter opens with the unwatched films of each film list. The Mac
+    /// has no Home page, so these rows are here. A list with no such film has no section.
+    private func librarySections(
+        _ rows: [ListRow], state: CargoState, row: (LibraryItem) -> ListRow
+    ) -> [ListSection] {
+        guard tab == .movies, selectedShelfID == nil, !libraryFilter.isActive, searchQuery.isEmpty else {
+            return [ListSection(rows: rows)]
+        }
+        let items = Dictionary(state.libraryItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let unwatched: [ListSection] = CargoFilmList.allCases.compactMap { list in
+            let films = coordinator.unwatchedFilmItemIDs(list)
+                .filter { !coordinator.undoQueue.hides(.libraryTrash($0)) }
+                .compactMap { items[$0] }
+                .prefix(5)
+            guard !films.isEmpty else { return nil }
+            return ListSection(
+                title: list.unwatchedTitle, rows: films.map { row($0).withID("\(list.rawValue):\($0.id)") }
+            )
+        }
+        guard !unwatched.isEmpty else { return [ListSection(rows: rows)] }
+        return unwatched + [ListSection(title: "Movies", rows: rows)]
     }
 
     /// The items of the tab or shelf on screen, after the search and the filter menu
@@ -2387,6 +2413,7 @@ final class LibraryPageViewController: PageViewController {
         let leavingIDs = Set(leaving.map(\.id))
         let betterIDs = libraryFilter.check == .betterVersion ? coordinator.dashboardQualityUpgradeIDs : []
         let pending = coordinator.dashboardPendingLibraryTrash
+        let listItemIDs = Set(libraryFilter.list.map { coordinator.filmListRankByItemID($0).keys.map { $0 } } ?? [])
         return state.libraryItems.filter { item in
             guard !coordinator.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             guard CargoTitleVisibility.isVisibleInLibrary(itemID: item.id, pendingLibraryTrash: pending) else { return false }
@@ -2400,7 +2427,9 @@ final class LibraryPageViewController: PageViewController {
             guard inScope else { return false }
             guard libraryFilter.isActive else { return true }
             let wire = CargoRemoteLibraryItem(item, metadata: state.metadata[item.id])
-            return libraryFilter.includes(wire, leavingSoonIDs: leavingIDs, health: health, betterVersionIDs: betterIDs) {
+            return libraryFilter.includes(
+                wire, leavingSoonIDs: leavingIDs, health: health, betterVersionIDs: betterIDs, listItemIDs: listItemIDs
+            ) {
                 CargoTitleVisibility.showsWhenHidingWatched(
                     wire, state: coordinator.titleState(for: wire.personalTitle), catalog: state.personalCatalog
                 )
@@ -2412,7 +2441,8 @@ final class LibraryPageViewController: PageViewController {
     private func ordered(_ items: [LibraryItem], shelfID: String? = nil) -> [LibraryItem] {
         libraryFilter.ordered(
             sorted(items, shelfID: shelfID), id: \.id,
-            leavingSoon: coordinator.dashboardLibraryCleanup?.leavingSoon(at: Date()) ?? []
+            leavingSoon: coordinator.dashboardLibraryCleanup?.leavingSoon(at: Date()) ?? [],
+            listRank: libraryFilter.list.map { coordinator.filmListRankByItemID($0) } ?? [:]
         )
     }
 
@@ -2488,7 +2518,7 @@ final class LibraryPageViewController: PageViewController {
         if selectedShelfID != nil {
             return shelfSections(ordered(visible), row: remoteRow)
         }
-        return [ListSection(rows: ordered(visible).map(remoteRow))]
+        return librarySections(ordered(visible).map(remoteRow), state: state, row: remoteRow)
     }
 
     /// The file health actions of one library row (#104). The badge and the lines come from `CargoLibraryRowPresentation`.

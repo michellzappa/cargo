@@ -93,6 +93,19 @@
       "notes": "Apple TV has the IMDb Top 250 row only."
     },
     {
+      "id": "film-lists",
+      "name": "Film lists (Criterion, Letterboxd Top 500, IMDb Top 250): full list in Discover, Library filter, rank on title pages and unwatched rows",
+      "area": "Discover",
+      "owner": "CargoFilmLists (CargoRemoteKit), resident CargoFilmListService",
+      "surfaces": {
+        "mac": "ships",
+        "ios": "ships",
+        "tv": "ships",
+        "cli": "ships"
+      },
+      "notes": "Apple TV has the unwatched rows on Home. The Mac and the iPhone have them on the Library page. cargoctl lists status and refreshes; cargoctl discover reads a list."
+    },
+    {
       "id": "discover-filters",
       "name": "Filter Discover by genre, keyword, year, runtime, rating, language, country, Free to watch, and sort",
       "area": "Discover",

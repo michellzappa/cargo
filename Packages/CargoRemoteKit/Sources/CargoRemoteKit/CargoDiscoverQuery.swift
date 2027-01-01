@@ -96,6 +96,8 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     case chart(CargoDiscoverChart)
     /// Movies only. A TMDB movie collection or franchise.
     case collection(id: Int, name: String)
+    /// Movies only. A whole film list, including the films the Library does not hold.
+    case filmList(CargoFilmList)
     case streamer(providerID: Int, name: String)
     case genre(id: Int, name: String)
     case company(CargoIMDbLiteCompany)
@@ -106,18 +108,22 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
     /// names the kinds it offers. `CargoRemoteSnapshot.extensionCatalogSources(for:)` lists them.
     case extensionCatalog(extensionID: String, catalogID: String, name: String)
 
+    public var isFilmList: Bool {
+        if case .filmList = self { true } else { false }
+    }
+
     /// Which kinds offer this source in the Discover interface. The API still accepts older queries.
     public func isOffered(for kind: CargoDiscoverKind) -> Bool {
         switch self {
         case .new, .premieres, .onTheAir, .returning: kind == .tv
-        case .chart, .collection: kind == .movie
+        case .chart, .collection, .filmList: kind == .movie
         case .network: kind == .tv
         default: true
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, chart, id, name, company, extensionID, catalogID
+        case type, chart, id, name, company, extensionID, catalogID, list
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +142,7 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
         case "chart": self = .chart(try c.decode(CargoDiscoverChart.self, forKey: .chart))
         case "collection":
             self = .collection(id: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
+        case "filmList": self = .filmList(try c.decode(CargoFilmList.self, forKey: .list))
         case "streamer":
             self = .streamer(providerID: try c.decode(Int.self, forKey: .id), name: try c.decodeIfPresent(String.self, forKey: .name) ?? "")
         case "genre":
@@ -175,6 +182,9 @@ public enum CargoDiscoverQuerySource: Codable, Hashable, Sendable {
             try c.encode("collection", forKey: .type)
             try c.encode(id, forKey: .id)
             try c.encode(name, forKey: .name)
+        case .filmList(let list):
+            try c.encode("filmList", forKey: .type)
+            try c.encode(list, forKey: .list)
         case .streamer(let id, let name):
             try c.encode("streamer", forKey: .type)
             try c.encode(id, forKey: .id)
@@ -375,6 +385,7 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         case .premieres, .onTheAir, .returning: guard kind == .tv else { return nil }
         case .chart: guard kind == .movie else { return nil }
         case .collection(let id, _): guard kind == .movie, id > 0 else { return nil }
+        case .filmList: guard kind == .movie else { return nil }
         case .streamer(let id, _), .genre(let id, _), .person(let id, _): guard id > 0 else { return nil }
         case .company(let company): guard company.id > 0 else { return nil }
         case .network(let id, _): guard kind == .tv, id > 0 else { return nil }

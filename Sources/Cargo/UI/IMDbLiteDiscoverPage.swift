@@ -216,6 +216,10 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             return lookup.query.isEmpty ? scope.emptyPrompt : "\(scope.label) matching “\(lookup.query)”"
         }
         if isLoading { return "Loading titles…" }
+        if case .filmList(let list) = browser.source, browser.searchText.isEmpty,
+           let progress = coordinator.filmListProgress(list) {
+            return "\(browser.heading) · \(progress.line)"
+        }
         return "\(browser.heading) · \(visibleTitleResults.count) titles"
     }
 
@@ -951,6 +955,7 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
         browser.setExtensions(coordinator.dashboardExtensions)
         browser.setSavedViews(coordinator.dashboardSavedDiscoverViews)
         browser.setCustomNetworks(coordinator.dashboardCustomTVNetworks)
+        browser.setFilmLists(coordinator.filmLists)
         if !coordinator.isRemoteClientMode {
             browser.setMyServices(coordinator.dashboardMyServices)
         }

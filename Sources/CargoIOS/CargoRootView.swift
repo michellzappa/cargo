@@ -664,6 +664,7 @@ struct CargoLibraryView: View {
     @AppStorage("cargo.library.scope") private var scope: CargoLibraryScope = .all
     @AppStorage("cargo.library.videoSort") private var videoSort = CargoVideoShelfSort.newest.rawValue
     @State private var check: CargoLibraryCheck?
+    @State private var filmList: CargoFilmList?
     /// The folder open inside a shelf (#210), "" for the shelf root. It resets when the scope changes.
     @State private var folderPath = ""
     @State private var viewMode: CargoMediaViewMode = .posters
@@ -683,7 +684,7 @@ struct CargoLibraryView: View {
 
     /// True while the Library shows one level of a shelf's folders. A Show Only choice lists the whole shelf.
     private var browsesFolders: Bool {
-        guard let shelf = selectedShelf, check == nil else { return false }
+        guard let shelf = selectedShelf, check == nil, filmList == nil else { return false }
         return CargoShelfFolders.browses(shelf)
     }
 
@@ -706,7 +707,9 @@ struct CargoLibraryView: View {
         let leavingIDs = Set(leaving.map(\.id))
         let betterIDs = Set(snapshot.qualityUpgradeIDs ?? [])
         // Hide Watched and the Show Only check are the shared Library filter (`CargoLibraryFilter`), as on the Mac.
-        let filter = CargoLibraryFilter(hideWatched: hideWatched, check: check)
+        let filter = CargoLibraryFilter(hideWatched: hideWatched, check: check, list: filmList)
+        let listRank = filmList.map { snapshot.filmListRankByItemID($0) } ?? [:]
+        let listItemIDs = Set(listRank.keys)
         let items = snapshot.visibleLibrary.filter { item in
             guard !model.undoQueue.hides(.libraryTrash(item.id)) else { return false }
             let inScope = switch scope {
@@ -717,17 +720,24 @@ struct CargoLibraryView: View {
             case .shelf(let id): item.shelfID == id
             }
             guard inScope else { return false }
-            return filter.includes(item, leavingSoonIDs: leavingIDs, health: snapshot.fileHealth, betterVersionIDs: betterIDs) {
+            return filter.includes(
+                item, leavingSoonIDs: leavingIDs, health: snapshot.fileHealth, betterVersionIDs: betterIDs,
+                listItemIDs: listItemIDs
+            ) {
                 CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot)
             }
         }
-        // The title that leaves first comes first.
-        if check == .leavingSoon { return filter.ordered(items, id: \.id, leavingSoon: leaving) }
+        // The title that leaves first comes first. A film list is in list order.
+        if check == .leavingSoon || filmList != nil {
+            return filter.ordered(items, id: \.id, leavingSoon: leaving, listRank: listRank)
+        }
         if let shelfSort = selectedShelf?.sort {
             return shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
         }
         return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
     }
+
+    private var offeredFilmLists: [CargoFilmList] { (model.snapshot?.filmLists ?? []).map(\.list) }
 
     /// The custom shelf on screen. Nil on All, Movies and TV Shows.
     private var selectedShelf: CargoShelf? {
@@ -814,11 +824,47 @@ struct CargoLibraryView: View {
         }
     }
 
+    /// On All with no filter, the unwatched films of each film list. The iPhone has no Home page, so these
+    /// rows are here. A list with no such film has no row.
+    @ViewBuilder
+    private var unwatchedFilmSections: some View {
+        if scope == .all, check == nil, filmList == nil {
+            ForEach(offeredFilmLists) { list in
+                let items = (model.snapshot?.unwatchedFilms(list) ?? [])
+                    .filter { !model.undoQueue.hides(.libraryTrash($0.id)) }
+                    .prefix(20)
+                if !items.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(list.unwatchedTitle)
+                            .font(.headline)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(alignment: .top, spacing: 12) {
+                                ForEach(Array(items)) { item in
+                                    Button {
+                                        selectedDetail = detail(for: item)
+                                    } label: {
+                                        CargoPosterCard(
+                                            title: item.title, subtitle: detail(for: item),
+                                            posterURL: item.metadata?.posterURL, marks: []
+                                        )
+                                        .frame(width: 128)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu { libraryMenu(item) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The Leaving Soon section sits above the list on All, so a title that leaves is never hidden.
     @ViewBuilder
     private var leavingSection: some View {
         let items = leavingItems
-        if scope == .all, check == nil, !items.isEmpty {
+        if scope == .all, check == nil, filmList == nil, !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Leaving Soon")
                     .font(.headline)
@@ -866,7 +912,7 @@ struct CargoLibraryView: View {
                     .labelStyle(.iconOnly)
                     .accessibilityValue(viewMode.title)
 
-                    let hasFilter = check != nil || hideWatched
+                    let hasFilter = check != nil || hideWatched || filmList != nil
                     Menu {
                         if let shelf = selectedShelf {
                             Picker("Sort Shelf by", selection: Binding(
@@ -896,6 +942,15 @@ struct CargoLibraryView: View {
                                 ForEach(CargoLibraryCheck.allCases) { option in
                                     Text(option.title).tag(Optional(option))
                                 }
+                            }
+                            if !offeredFilmLists.isEmpty {
+                                Picker(CargoLibraryFilter.filmListTitle, selection: $filmList) {
+                                    Text(CargoLibraryFilter.everythingTitle).tag(CargoFilmList?.none)
+                                    ForEach(offeredFilmLists) { option in
+                                        Text(option.title).tag(Optional(option))
+                                    }
+                                }
+                                .pickerStyle(.menu)
                             }
                         }
 
@@ -987,6 +1042,7 @@ struct CargoLibraryView: View {
                     shelfBar
                         .padding(.horizontal, -16)
                     leavingSection
+                    unwatchedFilmSections
                     VStack(alignment: .leading, spacing: 12) { folderRows }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if showsLibraryLoadingState {
@@ -1025,6 +1081,8 @@ struct CargoLibraryView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 leavingSection
+                    .listRowSeparator(.hidden)
+                unwatchedFilmSections
                     .listRowSeparator(.hidden)
                 folderRows
                 if showsLibraryLoadingState {
@@ -1269,7 +1327,7 @@ struct CargoLibraryView: View {
 
     private var libraryEmptyState: some View {
         CargoEmptyStateView(.library, CargoEmptyContext(
-            isFiltered: !(scope == .all && check == nil && !hideWatched), isRemote: true,
+            isFiltered: !(scope == .all && check == nil && !hideWatched && filmList == nil), isRemote: true,
             residentName: model.residentDisplayName
         ))
         .frame(maxWidth: .infinity, minHeight: 220)
@@ -1338,6 +1396,24 @@ struct CargoLibraryView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear \(check.title)")
+                }
+                if let filmList {
+                    Button {
+                        self.filmList = nil
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(filmList.title)
+                            Image(systemName: "xmark").font(.caption2.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: true, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(.orange)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear \(filmList.title)")
                 }
             }
             .padding(.horizontal)

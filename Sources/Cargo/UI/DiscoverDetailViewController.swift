@@ -551,6 +551,13 @@ final class DiscoverDetailViewController: NSViewController {
         }
         defer { onContentChanged?() }
 
+        // Which film lists hold the title, and where: "IMDb Top 250 · #12".
+        for membership in coordinator.filmListMemberships(of: coordinator.titleState(for: personalTitle)?.ref) {
+            let label = Theme.label(style: .detail, color: .secondaryLabelColor, wraps: true)
+            label.stringValue = membership.line
+            sectionsStack.addArrangedSubview(label)
+        }
+
         // An owned Library title that Cargo can play skips availability.
         let showsAvailability = coordinator.titleState(for: personalTitle)
             .map { CargoTitleAvailability.showsOnTitlePage(state: $0) } ?? (matchingLibraryItem(metadata: metadata) == nil)
