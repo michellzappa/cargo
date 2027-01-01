@@ -14,6 +14,18 @@ Discover lets you browse Movies and TV without clutter:
 - **Hide Watched by default:** Discover hides titles marked **Watched** or **Not Interested** (including ended series where every known episode has been watched). Turn on **Show Watched** to include watched titles again; **Not Interested** titles stay hidden unless you remove the mark.
 - **Search:** Search movies and TV shows on every screen. Mac, iPhone, and `cargoctl` also search people (showing synopses under each credit) and production companies. Apple TV keeps your recent searches on the device. On iPhone, search is the **Search** tab at the bottom, next to the other tabs (on iPad, in the sidebar). It has the Titles, People and Companies scopes and the Movies, TV and YouTube pills. iPhone Discover has no search field: it browses. Search shows every match, including dismissed imported rows.
 
+## Film lists
+
+Discover has a **Film Lists** source group with three lists: **Criterion Collection** (spine numbers), **Letterboxd Top 500** (narrative films) and **IMDb Top 250**.
+
+- A list shows in full, in rank or spine order, including films you do not have. Each poster line starts with the rank ("#12") or the spine ("Spine 12"). The heading counts the films in your Library and the films you watched.
+- A title page names each list that holds the film, with the rank or spine.
+- **Film List** in the Library filter shows only the films of one list, in list order. It combines with Hide Watched and the other filters on Mac and iPhone. Apple TV has it on the movie grid and the movie shelves.
+- **Unwatched** rows, one per list, show the films you have and have not watched. Apple TV shows them on Home. The Mac and the iPhone show them on the Library page.
+- The resident reads each list once a week and keeps the last good copy when a source fails or returns a much shorter list. Nothing on a list is searched for or downloaded on its own.
+
+Sources: Wikidata for the Criterion spine numbers, the official Letterboxd list, and the IMDb API. The Criterion numbers can have gaps and can lag behind new releases. A film that TMDB does not know does not show in Discover. Posters need a TMDB key.
+
 ## YouTube Discover, Search, pages, and Following
 
 When YouTube is configured in **Settings → Accounts and sources** (`API key` plus `yt-dlp`, `deno`, and `ffmpeg`), a **YouTube** pill appears next to **Movies** and **TV** on Mac Discover and on iPhone Discover and Search, and a **YouTube** scope appears in Apple TV Search. On Mac, YouTube has the **List** and **Posters** switch: wide thumbnails or 16:9 cards under each row heading:

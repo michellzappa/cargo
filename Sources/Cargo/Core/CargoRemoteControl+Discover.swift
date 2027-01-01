@@ -17,7 +17,9 @@ extension CargoRemoteController {
         }
         let savedKeys = Set(coordinator.state.imdbLiteBookmarks.map(\.title.id))
         // Discover hides watched and Not Interested titles. Text search shows everything.
-        let context: CargoTitleVisibility.Context = query.searchText.isEmpty ? .discover : .search
+        // A film list always shows every film, watched ones too.
+        let isFilmList = if case .filmList = query.source { true } else { false }
+        let context: CargoTitleVisibility.Context = query.searchText.isEmpty && !isFilmList ? .discover : .search
         let index = titleStateIndex(clientID: clientID)
         // Premieres and On the air leave out the series that Cargo already follows.
         let followedTMDBIDs: Set<Int> = {
@@ -125,6 +127,9 @@ extension CargoRemoteController {
         switch list {
         case .empty:
             return ([], nil)
+        case .filmList(let list):
+            let hits = coordinator.filmListService.discoverHits(for: list)
+            return (hits.map { CargoDiscoverListEntry(hit: $0, genreNames: nil) }, nil)
         case .chart(let chart):
             if coordinator.needsChillVerification {
                 await coordinator.verifyChillConnection()

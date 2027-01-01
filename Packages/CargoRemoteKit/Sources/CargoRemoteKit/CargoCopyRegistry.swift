@@ -50,7 +50,7 @@ public enum CargoTitleLine {
     public static func hit(_ hit: CargoIMDbLiteSearchHit, state: CargoTitleState? = nil) -> String {
         metadata(
             noun: hit.mediaType.noun, year: hit.year,
-            extras: [rating(hit.tmdbRating), hit.episodeLabel, hit.newSeasonLabel, watched(state)]
+            extras: [hit.rankLabel, rating(hit.tmdbRating), hit.episodeLabel, hit.newSeasonLabel, watched(state)]
         )
     }
 

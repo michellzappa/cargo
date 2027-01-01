@@ -65,6 +65,9 @@ enum CargoCLI {
       shelves move <library-id> <shelf-id|default> [--yes]
                                preview moving one library title to a shelf. --yes moves it.
                                Cargo never overwrites. It never moves a title a Theater link uses.
+      film-lists               the Criterion Collection, Letterboxd Top 500 and IMDb Top 250: films on each list,
+                               when Cargo last fetched it, and how many are in the Library and watched
+      film-lists refresh       fetch every list now. Nothing is downloaded. Failures show in cargoctl logs.
       disk                     library volume: free and total space, size per shelf, a forecast ("full in about N
                                weeks" or "not filling up"), and the largest titles. The forecast uses the bytes added
                                per day over the last 30 days. Deletes do not lower it. --limit <n> sets how many
@@ -98,7 +101,7 @@ enum CargoCLI {
       not-interested add|remove <typed-tmdb-key>
                                hide a title from Discover, or bring it back. Never starts a download.
       pending-trash            library items waiting to move to Trash
-      discover [--kind movie|tv] [--source trending|new|top|my-services|free|for-you|premieres|ontheair|returning|chart:<name>|collection:<id>|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>]
+      discover [--kind movie|tv] [--source trending|new|top|my-services|free|for-you|premieres|ontheair|returning|chart:<name>|collection:<id>|list:criterion|list:letterboxd500|list:imdbTop250|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>]
                [--genre <id>] [--keyword <id>] [--country <ISO>] [--language <ISO>] [--from <year>] [--to <year>] [--min-runtime <min>] [--max-runtime <min>] [--min-rating <x>] [--free] [--sort popularity|rating|newest|oldest] [--hide-library] [--hide-watchlist]
                [--show-watched] [--search <text>] [--page <n>]
                                one Discover list. It hides watched and Not Interested titles. --show-watched brings
@@ -456,6 +459,9 @@ enum CargoCLI {
         if command == "library", arguments.count > 1 {
             return try await handleLibrary(Array(arguments.dropFirst()), options: options)
         }
+        if command == "film-lists" {
+            return try await handleFilmLists(Array(arguments.dropFirst()))
+        }
         if command == "cleanup" {
             return try await handleCleanup(Array(arguments.dropFirst()))
         }
@@ -745,6 +751,11 @@ enum CargoCLI {
         case "premieres": return .premieres
         case "ontheair", "on-the-air": return .onTheAir
         case "returning": return .returning
+        case "list":
+            guard let list = argument.flatMap(CargoFilmList.init(rawValue:)) else {
+                throw Failure(message: "Use list:criterion, list:letterboxd500 or list:imdbTop250.")
+            }
+            return .filmList(list)
         case "chart":
             guard let chart = argument.flatMap(CargoDiscoverChart.init(name:)) else {
                 throw Failure(message: "Use chart:moviemeter, top250, rt, trakt, or yts.")
@@ -2792,6 +2803,30 @@ enum CargoCLI {
             throw Failure(message: "Use an ISO date such as 2026-11-30 or 2026-11-30T20:00:00Z.")
         }
         return try await sendCommand(.editPersonalCatalog(.setViewingEventDate(id: id, watchedAt: date)))
+    }
+
+    // MARK: - Film lists
+
+    private static func handleFilmLists(_ arguments: [String]) async throws -> Any? {
+        if arguments.first == "refresh", arguments.count == 1 {
+            return try await sendCommand(.refreshFilmLists)
+        }
+        guard arguments.isEmpty else { throw Failure(message: "Use cargoctl film-lists or cargoctl film-lists refresh.") }
+        let snapshot = try await typedSnapshot()
+        let formatter = ISO8601DateFormatter()
+        return CargoFilmList.allCases.map { list -> [String: Any] in
+            var row: [String: Any] = ["id": list.rawValue, "title": list.title]
+            if let data = snapshot.filmList(list), let progress = snapshot.filmListProgress(list) {
+                row["films"] = progress.total
+                row["inLibrary"] = progress.owned
+                row["watched"] = progress.watched
+                row["fetchedAt"] = formatter.string(from: data.refreshedAt)
+                row["withoutTMDBMatch"] = data.entries.filter { $0.tmdbID == nil }.count
+            } else {
+                row["status"] = "not fetched yet"
+            }
+            return row
+        }
     }
 
     // MARK: - Clean-up

@@ -787,6 +787,8 @@ public struct CargoIMDbLiteSearchHit: Codable, Equatable, Identifiable, Sendable
     public let stillURL: String?
     public let runtimeMinutes: Int?
     public let airDate: String?
+    /// The place of the title on a film list, such as "#12" or "Spine 12". Nil outside a film list.
+    public var rankLabel: String?
 
     public var id: String { "tmdb:\(mediaType.rawValue):\(tmdbID)" }
 
@@ -1767,6 +1769,8 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
     public var customTVNetworks: [CargoTVNetwork]?
     /// Followed web list sources that re-import on a schedule (cargo#114). Nil on older residents.
     public var followedListSources: [CargoFollowedListSource]?
+    /// The film lists (Criterion, Letterboxd, IMDb). Nil on older residents and before the first fetch.
+    public var filmLists: [CargoFilmListData]?
     /// Hardware-matched quality profile for release scoring and quiet upgrades (cargo#103). Nil on older residents.
     public var hardwareQualityProfile: CargoHardwareQualityProfile?
     /// Library movies whose file is below the quality profile, for the Better Version filter (cargo#103). Nil when none, and on older residents.
@@ -1848,7 +1852,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         case chillSearch, watchlistStatus, watchlistURL, youtube, downloadJobs, youtubeFollows
         case subscriptions, imdbLiteBookmarks, subscriptionSchedule, upcomingEpisodes, episodeLedger, theaterShares, playbackProgress, players, qualityProfile
         case theaterSharingEnabled, theaterDefaults, theaterReach, createdTheaterLink, commandResult
-        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks, followedListSources, hardwareQualityProfile, qualityUpgradeIDs
+        case extensions, externalJobs, inboxItems, savedDiscoverViews, customTVNetworks, followedListSources, filmLists, hardwareQualityProfile, qualityUpgradeIDs
     }
 
     public init(from decoder: Decoder) throws {
@@ -1904,6 +1908,7 @@ public struct CargoRemoteSnapshot: Codable, Equatable, Sendable {
         savedDiscoverViews = try c.decodeIfPresent([CargoSavedDiscoverView].self, forKey: .savedDiscoverViews)
         customTVNetworks = try c.decodeIfPresent([CargoTVNetwork].self, forKey: .customTVNetworks)
         followedListSources = try c.decodeIfPresent([CargoFollowedListSource].self, forKey: .followedListSources)
+        filmLists = try c.decodeIfPresent([CargoFilmListData].self, forKey: .filmLists)
         hardwareQualityProfile = try c.decodeIfPresent(CargoHardwareQualityProfile.self, forKey: .hardwareQualityProfile)
         qualityUpgradeIDs = try c.decodeIfPresent([String].self, forKey: .qualityUpgradeIDs)
     }
@@ -2186,6 +2191,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
     /// Check now: reads the schedule and the aired episodes of one followed series, or of every series with a nil
     /// ID, and sends the episodes that are due. A paused series is skipped.
     case checkSubscriptions(id: UUID?)
+    /// Fetches every film list now, not only the ones that are a week old.
+    case refreshFilmLists
     /// Get season: adds each aired episode of the season that Cargo does not know to the ledger as `wanted`, due
     /// now, and sends them through the same fetch as the automatic one (single episodes, never a season pack).
     case getSeason(subscriptionID: UUID, season: Int)
@@ -2214,7 +2221,7 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
         case addTransfer, cancelTransfer, retryTransfer, cleanFinishedTransfers, requestExtraction
         case openRemoteFolder, goBackRemoteFolder, deleteRemoteFile, enqueueLocalSync, organizeLocalJob, skipInboxJob, organizeInboxItem, skipInboxItem, replaceInboxItem, refreshWatchlist, refreshPersonalWatchlist, clearFailedJobs, clearHistory
         case addSeriesSubscription, refreshSubscriptionSchedule, addFeedSubscription, removeSubscription, setSubscriptionPaused, setEpisodeLedgerState
-        case checkSubscriptions, getSeason, setSubscriptionQuality
+        case refreshFilmLists, checkSubscriptions, getSeason, setSubscriptionQuality
         case createTheaterShare, updateTheaterShare, revokeTheaterShare, deleteTheaterShare, matchTheaterShare, refreshTheaterExposure
         case saveShelf, removeShelf, moveToShelf, setLibraryMatch, clearLibraryMatch
         case youtubeGet, youtubeFollow, youtubeUnfollow
@@ -2342,6 +2349,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
                 id: try values.decode(UUID.self, forKey: .id),
                 paused: try values.decode(Bool.self, forKey: .paused)
             )
+        case .refreshFilmLists:
+            self = .refreshFilmLists
         case .checkSubscriptions:
             self = .checkSubscriptions(id: try values.decodeIfPresent(UUID.self, forKey: .id))
         case .getSeason:
@@ -2492,6 +2501,8 @@ public enum CargoRemoteCommand: Codable, Equatable, Sendable {
             try type(.setSubscriptionPaused)
             try values.encode(id, forKey: .id)
             try values.encode(paused, forKey: .paused)
+        case .refreshFilmLists:
+            try type(.refreshFilmLists)
         case .checkSubscriptions(let id):
             try type(.checkSubscriptions)
             try values.encodeIfPresent(id, forKey: .id)

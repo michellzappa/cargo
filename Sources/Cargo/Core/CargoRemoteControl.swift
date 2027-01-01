@@ -516,6 +516,7 @@ final class CargoRemoteController: CargoRemoteControlling {
         snapshot.customTVNetworks = state.customTVNetworks.isEmpty ? nil : state.customTVNetworks
         snapshot.followedListSources = state.followedListSources.isEmpty ? nil : state.followedListSources
         snapshot.hardwareQualityProfile = state.settings.hardwareQualityProfile
+        snapshot.filmLists = coordinator.filmLists.isEmpty ? nil : coordinator.filmLists
         let upgrades = coordinator.qualityUpgradeCandidates().map(\.id)
         snapshot.qualityUpgradeIDs = upgrades.isEmpty ? nil : upgrades
         snapshot.titleStates = snapshot.makeTitleStates(seriesMetadata: state.seriesStatusMetadata)
@@ -905,13 +906,15 @@ final class CargoRemoteController: CargoRemoteControlling {
             let watchlistID = watchlistByKey[key]
             let libraryIMDbID = libraryID.flatMap { state.metadata[$0]?.imdbID }
             let imdbID = hit.imdbID ?? libraryIMDbID ?? watchlistID
-            return CargoIMDbLiteSearchHit(
+            var status = CargoIMDbLiteSearchHit(
                 tmdbID: hit.tmdbID, imdbID: imdbID, mediaType: hit.mediaType, title: hit.title, year: hit.year,
                 overview: hit.overview, posterURL: hit.posterURL, tmdbRating: hit.tmdbRating,
                 libraryItemID: libraryID,
                 isWatchlisted: watchlistID != nil || imdbID.map(watchlistIDs.contains) == true,
                 returningSeason: hit.returningSeason
             )
+            status.rankLabel = hit.rankLabel
+            return status
         }
     }
 
@@ -1063,6 +1066,8 @@ final class CargoRemoteController: CargoRemoteControlling {
             } catch SubscriptionError.subscriptionNotFound {
                 throw CargoRemoteControlError.targetNotFound("subscription \(id.uuidString.lowercased())")
             }
+        case .refreshFilmLists:
+            coordinator.startFilmListRefresh(force: true)
         case .checkSubscriptions(let id):
             do {
                 try await coordinator.checkSubscriptionsNow(id: id)

@@ -8,6 +8,9 @@ public enum CargoHomeSection: String, Codable, CaseIterable, Identifiable, Hasha
     case leavingSoon
     case recentMovies
     case recentShows
+    case unwatchedCriterion
+    case unwatchedLetterboxd
+    case unwatchedIMDb
     case pinnedDiscover
     case youtube
 
@@ -21,8 +24,19 @@ public enum CargoHomeSection: String, Codable, CaseIterable, Identifiable, Hasha
         case .leavingSoon: "Leaving Soon"
         case .recentMovies: "Recent Movies"
         case .recentShows: "Recent TV Shows"
+        case .unwatchedCriterion, .unwatchedLetterboxd, .unwatchedIMDb: filmList?.unwatchedTitle ?? ""
         case .pinnedDiscover: "Pinned Discover Views"
         case .youtube: "YouTube"
+        }
+    }
+
+    /// The film list of an unwatched row. Nil for every other section.
+    public var filmList: CargoFilmList? {
+        switch self {
+        case .unwatchedCriterion: .criterion
+        case .unwatchedLetterboxd: .letterboxd500
+        case .unwatchedIMDb: .imdbTop250
+        default: nil
         }
     }
 }

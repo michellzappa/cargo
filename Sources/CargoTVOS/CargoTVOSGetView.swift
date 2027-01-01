@@ -176,6 +176,11 @@ struct CargoTVOSGetTitleView: View {
                         style: .tv
                     )
                 }
+                ForEach(model.snapshot?.filmListMemberships(of: hit.personalTitle) ?? []) { membership in
+                    Label(membership.line, systemImage: "film.stack")
+                        .font(.cargoMetadata)
+                        .foregroundStyle(.secondary)
+                }
                 if let availability,
                    CargoTitleAvailability.showsOnTitlePage(state: model.snapshot?.titleState(for: hit.personalTitle)) {
                     CargoProviderChipsView(chips: availability.chips(), style: .tv, opensLinks: false)

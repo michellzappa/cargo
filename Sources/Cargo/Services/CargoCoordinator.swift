@@ -180,6 +180,9 @@ final class CargoCoordinator {
     /// Title pages and seasons on disk. See `CargoCoordinator+TitlePreload.swift`.
     lazy var titleCache = CargoTitleCache()
     var titlePreloadTask: Task<Void, Never>?
+    /// The film lists and their weekly fetch. See `CargoCoordinator+FilmLists.swift`.
+    lazy var filmListService: CargoFilmListService = makeFilmListService()
+    var filmListTask: Task<Void, Never>?
     var titlePreloadBudget = CargoTitlePreloadBudget()
     private var isPlaybackPositionChange = false
     private var hasPendingContentChange = false
@@ -1038,6 +1041,7 @@ final class CargoCoordinator {
         await enrichMetadata()
         await checkYouTubeFollows()
         await checkFollowedListSourcesIfNeeded()
+        startFilmListRefresh()
         await checkWatchlistReleasesIfNeeded()
         await fetchFollowedEpisodes()
         noticeNewSeasons()

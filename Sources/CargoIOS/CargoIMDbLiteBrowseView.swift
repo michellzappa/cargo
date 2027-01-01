@@ -156,6 +156,10 @@ struct CargoIMDbLiteBrowseView: View {
             guard model.snapshot != nil else { return }
             browser.setCustomNetworks(list ?? [])
         }
+        .onChange(of: model.snapshot?.filmLists, initial: true) { _, list in
+            guard model.snapshot != nil else { return }
+            browser.setFilmLists(list)
+        }
         .task(id: model.isConnected) {
             guard model.isConnected else { return }
             if browser.genres.isEmpty, let genres = try? await model.imdbLiteGenres(), !Task.isCancelled {
@@ -703,6 +707,11 @@ struct CargoIMDbLiteBrowseView: View {
     private var loadedTitleResults: some View {
         Text(browser.heading)
             .font(.title3.weight(.semibold))
+        if case .filmList(let list) = browser.source, let progress = model.snapshot?.filmListProgress(list) {
+            Text(progress.line)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
         if let cachedAt {
             Label(CargoDiscoverBrowser.cacheLabel(fetchedAt: cachedAt), systemImage: "clock.arrow.circlepath")
                 .font(.caption)

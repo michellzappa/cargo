@@ -99,6 +99,11 @@ struct CargoTVOSShelvesView: View {
                     seeAllTile(focusID: "recent-shows-see-all", label: "See all TV Shows", action: onSeeAllShows)
                 }
             }
+        case .unwatchedCriterion, .unwatchedLetterboxd, .unwatchedIMDb:
+            // Films of the list that the Library holds and the person has not watched, in list order.
+            if let list = section.filmList {
+                shelf(list.unwatchedTitle, items: Array((model.snapshot?.unwatchedFilms(list) ?? []).prefix(20)))
+            }
         case .pinnedDiscover:
             ForEach(model.savedDiscoverViews.filter(\.pinnedOnHome)) { view in
                 CargoTVOSDiscoverRow(
@@ -240,8 +245,22 @@ struct CargoTVOSLibraryGridView: View {
     let scope: CargoTVOSLibraryScope
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .added
     @AppStorage("libraryViewMode") private var viewMode: CargoTVOSLibraryViewMode = .grid
+    /// Only the films of one film list, in list order.
+    @State private var filmList: CargoFilmList?
 
     private var items: [CargoRemoteLibraryItem] {
+        guard let filmList else { return scopedItems }
+        let ranks = model.snapshot?.filmListRankByItemID(filmList) ?? [:]
+        return CargoLibraryFilter(list: filmList)
+            .ordered(scopedItems.filter { ranks[$0.id] != nil }, id: \.id, leavingSoon: [], listRank: ranks)
+    }
+
+    private var offeredFilmLists: [CargoFilmList] {
+        if case .shows = scope { return [] }
+        return isVideoShelf ? [] : (model.snapshot?.filmLists ?? []).map(\.list)
+    }
+
+    private var scopedItems: [CargoRemoteLibraryItem] {
         let source = sort.ordered(model.libraryItems, recentlyAdded: model.recentlyAdded)
         switch scope {
         case .movies: return source.filter { $0.kind == .movie && $0.shelfID == nil }
@@ -291,7 +310,25 @@ struct CargoTVOSLibraryGridView: View {
                             .pickerStyle(.segmented)
                             .frame(maxWidth: 280)
                         }
-                        if isVideoShelf {
+                        if !offeredFilmLists.isEmpty {
+                            Menu {
+                                Picker(CargoLibraryFilter.filmListTitle, selection: $filmList) {
+                                    Text(CargoLibraryFilter.everythingTitle).tag(CargoFilmList?.none)
+                                    ForEach(offeredFilmLists) { Text($0.title).tag(Optional($0)) }
+                                }
+                            } label: {
+                                Label(filmList?.title ?? CargoLibraryFilter.filmListTitle, systemImage: "film.stack")
+                            }
+                            .cargoSecondaryButtonStyle()
+                        }
+                        if let filmList {
+                            // A film list is in its own order.
+                            if let progress = model.snapshot?.filmListProgress(filmList) {
+                                Text(progress.line)
+                                    .font(.cargoMetadata)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if isVideoShelf {
                             // A video shelf has its own sort bar above the video grid.
                             EmptyView()
                         } else if let shelfSort {
@@ -314,7 +351,7 @@ struct CargoTVOSLibraryGridView: View {
                         CargoEmptyStateView(.library, CargoEmptyContext(isFiltered: true, isRemote: true))
                             .frame(maxWidth: .infinity, minHeight: 400)
                     } else if case .shelf(let id) = scope, let shelf = model.shelves.first(where: { $0.id == id }),
-                              CargoShelfFolders.browses(shelf) {
+                              filmList == nil, CargoShelfFolders.browses(shelf) {
                         // A shelf shows its real folders (#210). A folder opens its own page.
                         let level = CargoShelfFolders.listing(gridItems, at: "") { $0.shelfFolders }
                         CargoTVOSFolderGrid(shelfID: id, folders: level.folders)
@@ -326,7 +363,7 @@ struct CargoTVOSLibraryGridView: View {
                             }
                         }
                     } else if viewMode == .list && !isVideoShelf {
-                        CargoTVOSLibraryList(items: items)
+                        CargoTVOSLibraryList(items: gridItems)
                     } else {
                         CargoTVOSPosterGrid(items: gridItems)
                     }

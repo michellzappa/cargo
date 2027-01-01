@@ -806,6 +806,12 @@ struct CargoTitleDetailView: View {
                         }
                     }
 
+                    ForEach(model.snapshot?.filmListMemberships(of: personalTitle) ?? []) { membership in
+                        Label(membership.line, systemImage: "film.stack")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
                     if let availability, showsAvailability {
                         CargoProviderChipsView(chips: availability.chips())
                     }

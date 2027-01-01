@@ -127,6 +127,7 @@ final class CargoDiscoverBrowser {
     private(set) var myServices: [CargoMyService] = []
     private(set) var savedViews: [CargoSavedDiscoverView] = []
     private(set) var customNetworks: [CargoTVNetwork] = []
+    private(set) var filmLists: [CargoFilmList] = []
     private(set) var region: String?
     @ObservationIgnored private var hasLoadedMyServices = false
 
@@ -227,6 +228,11 @@ final class CargoDiscoverBrowser {
 
     func setSavedViews(_ list: [CargoSavedDiscoverView]) {
         savedViews = list
+    }
+
+    /// The film lists the resident has fetched. The menu offers only these.
+    func setFilmLists(_ data: [CargoFilmListData]?) {
+        filmLists = (data ?? []).map(\.list)
     }
 
     func setCustomNetworks(_ list: [CargoTVNetwork]) {
@@ -432,6 +438,9 @@ final class CargoDiscoverBrowser {
         var groups = [CargoDiscoverSourceGroup(title: "Feeds", items: feeds.filter(fits).map(item))]
         if kind == .movie {
             groups.append(.init(title: "Charts", items: CargoDiscoverChart.allCases.map { item(.chart($0)) }))
+            if !filmLists.isEmpty {
+                groups.append(.init(title: "Film Lists", items: filmLists.map { item(.filmList($0)) }))
+            }
         }
         let orderedStreamers = splitStreamers.mine + splitStreamers.others
         let streamerItems = orderedStreamers.map { item(.streamer(providerID: $0.providerID, name: $0.name)) }
@@ -458,6 +467,7 @@ final class CargoDiscoverBrowser {
         case .returning: "Returning from your library"
         case .chart(let chart): chart.title
         case .collection(_, let name): name.isEmpty ? "Collection" : name
+        case .filmList(let list): list.title
         case .streamer(_, let name): name
         case .genre(_, let name): name
         case .company(let company): company.name
@@ -484,6 +494,7 @@ final class CargoDiscoverBrowser {
         case .returning: return "Returning from your library"
         case .chart(let chart): return chart.title
         case .collection(_, let name): return name.isEmpty ? "Collection" : name
+        case .filmList(let list): return list.title
         case .streamer(_, let name): return "\(kind.title) on \(name)"
         case .genre(_, let name): return "\(name) \(kind.title)"
         case .company(let company): return company.name

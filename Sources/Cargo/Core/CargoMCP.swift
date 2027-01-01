@@ -51,7 +51,7 @@ enum CargoMCP {
     private static func discoverQueryProperties(includePage: Bool) -> [String: Any] {
         var props: [String: Any] = [
             "kind": ["type": "string", "enum": ["movie", "tv"], "description": "Defaults to movie."],
-            "source": ["type": "string", "description": "trending, new, top, my-services, free, for-you, premieres, ontheair, returning (TV only), chart:<moviemeter|top250|rt|trakt|yts> (movies only), collection:<id> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, network:<TMDB network id> (TV only; IDs from cargo_discover_networks), or extension:<extension id>:<catalog id> (an extension catalog from cargo_extensions). Defaults to trending."],
+            "source": ["type": "string", "description": "trending, new, top, my-services, free, for-you, premieres, ontheair, returning (TV only), chart:<moviemeter|top250|rt|trakt|yts> (movies only), collection:<id> (movies only), list:<criterion|letterboxd500|imdbTop250> (movies only), streamer:<provider id from cargo_discover_streamers>, genre:<id>, company:<id>, person:<id>, network:<TMDB network id> (TV only; IDs from cargo_discover_networks), or extension:<extension id>:<catalog id> (an extension catalog from cargo_extensions). Defaults to trending."],
             "genre": ["type": "integer", "minimum": 1, "description": "Genre filter (TMDB genre ID)."],
             "keyword": ["type": "integer", "minimum": 1, "description": "Keyword filter (TMDB keyword ID from cargo_discover_lookup)."],
             "country": ["type": "string", "description": "Two-letter ISO 3166-1 origin country code (for example US, GB, FR)."],
@@ -213,7 +213,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_discover",
-            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, on my services, free to watch, personal For You mix, TV premieres, on the air, returning from your library, a Chill chart or TMDB collection for movies, a streamer, genre, company, person, TV network, or extension catalog), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
+            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, on my services, free to watch, personal For You mix, TV premieres, on the air, returning from your library, a Chill chart, TMDB collection or film list (list:criterion, list:letterboxd500, list:imdbTop250) for movies, a streamer, genre, company, person, TV network, or extension catalog), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
             properties: discoverQueryProperties(includePage: true),
             required: [],
             arguments: { input in ["discover"] + discoverQueryArguments(from: input) }
@@ -929,6 +929,19 @@ enum CargoMCP {
                 guard let days = input["days"] else { return ["digest"] }
                 guard let number = days as? Int else { throw InvalidArguments(message: "days must be an integer.") }
                 return ["digest", "--days", String(number)]
+            }
+        ),
+        Tool(
+            name: "cargo_film_lists",
+            description: "The film lists: Criterion Collection (spine numbers), Letterboxd Top 500 narrative films and IMDb Top 250. list gives each list's film count, fetch date, and how many are in the Library and watched. refresh fetches them again now; it downloads no films. To see the films of a list, use cargo_discover with source list:criterion, list:letterboxd500 or list:imdbTop250.",
+            properties: ["action": ["type": "string", "enum": ["list", "refresh"]]],
+            required: ["action"],
+            arguments: { input in
+                switch input["action"] as? String {
+                case "list": return ["film-lists"]
+                case "refresh": return ["film-lists", "refresh"]
+                default: throw InvalidArguments(message: "action must be list or refresh.")
+                }
             }
         ),
         Tool(
