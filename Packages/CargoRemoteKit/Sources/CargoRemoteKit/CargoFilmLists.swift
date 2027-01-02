@@ -20,6 +20,9 @@ public enum CargoFilmList: String, Codable, CaseIterable, Hashable, Identifiable
     /// The Home row and the Library section that list the films the Library holds and the person has not watched.
     public var unwatchedTitle: String { "Unwatched: \(title)" }
 
+    /// The name of the list's own order in a sort menu.
+    public var orderTitle: String { self == .criterion ? "Spine number" : "List rank" }
+
     /// "Spine 12" for Criterion, "#12" for a ranked list.
     public func rankLabel(_ rank: Int) -> String {
         self == .criterion ? "Spine \(rank)" : "#\(rank)"

@@ -103,9 +103,12 @@ enum CargoCLI {
       pending-trash            library items waiting to move to Trash
       discover [--kind movie|tv] [--source trending|new|top|my-services|free|for-you|premieres|ontheair|returning|chart:<name>|collection:<id>|list:criterion|list:letterboxd500|list:imdbTop250|streamer:<id>|genre:<id>|company:<id>|person:<id>|network:<id>|extension:<extension id>:<catalog id>]
                [--genre <id>] [--keyword <id>] [--country <ISO>] [--language <ISO>] [--from <year>] [--to <year>] [--min-runtime <min>] [--max-runtime <min>] [--min-rating <x>] [--free] [--sort popularity|rating|newest|oldest] [--hide-library] [--hide-watchlist]
-               [--show-watched] [--search <text>] [--page <n>]
+               [--show-watched] [--hide-watched] [--search <text>] [--page <n>]
                                one Discover list. It hides watched and Not Interested titles. --show-watched brings
                                watched ones back. A --search list shows everything. Charts (movies only): moviemeter, top250, rt, trakt, yts
+                               A film list (list:...) shows every film in list order unless --sort is set. It takes
+                               --genre, --from, --to, --min-rating, --sort, --search, --hide-library, --hide-watchlist
+                               and --hide-watched.
       discover streamers [--kind movie|tv]
                                streaming services for the resident's region, with their IDs
       discover networks [--search <text-or-id>]
@@ -694,10 +697,20 @@ enum CargoCLI {
             case "--hide-library": query.filters.hideInLibrary = true
             case "--hide-watchlist": query.filters.hideOnWatchlist = true
             case "--show-watched": query.showWatched = true
+            case "--hide-watched": query.filters.hideWatched = true
             case "--search": query.searchText = try value(flag)
             case "--page": query.page = try number(flag, as: Int.self)
             default: throw Failure(message: "Unknown discover option \(flag). Run cargoctl help.")
             }
+        }
+        let filters = query.filters
+        if query.source.isFilmList {
+            guard filters.keywordID == nil, filters.originCountry == nil, filters.originalLanguage == nil,
+                  filters.minRuntime == nil, filters.maxRuntime == nil, !filters.freeOnly, !query.showWatched else {
+                throw Failure(message: "A film list does not take --keyword, --country, --language, --min-runtime, --max-runtime, --free or --show-watched. It shows watched films unless --hide-watched is set.")
+            }
+        } else if filters.hideWatched {
+            throw Failure(message: "--hide-watched works on a film list only. Other lists already hide watched titles.")
         }
         guard let valid = query.validated() else {
             throw Failure(message: "Use a valid page, year range, runtime range, rating, country, and language. Charts and collections need --kind movie. New, premieres, ontheair, returning, and networks need --kind tv.")

@@ -245,13 +245,15 @@ struct CargoTVOSLibraryGridView: View {
     let scope: CargoTVOSLibraryScope
     @AppStorage("librarySort") private var sort: CargoTVOSLibrarySort = .added
     @AppStorage("libraryViewMode") private var viewMode: CargoTVOSLibraryViewMode = .grid
-    /// Only the films of one film list, in list order.
+    /// Only the films of one film list.
     @State private var filmList: CargoFilmList?
+    /// The film list's own order. A sort choice turns it off, a new film list turns it on again.
+    @State private var listOrder = true
 
     private var items: [CargoRemoteLibraryItem] {
         guard let filmList else { return scopedItems }
         let ranks = model.snapshot?.filmListRankByItemID(filmList) ?? [:]
-        return CargoLibraryFilter(list: filmList)
+        return CargoLibraryFilter(list: filmList, listOrder: listOrder)
             .ordered(scopedItems.filter { ranks[$0.id] != nil }, id: \.id, leavingSoon: [], listRank: ranks)
     }
 
@@ -293,6 +295,29 @@ struct CargoTVOSLibraryGridView: View {
         }
     }
 
+    /// With a film list the list's order is one more sort. A shelf with its own sort offers only that one.
+    private func filmSortMenu(_ list: CargoFilmList) -> some View {
+        Menu {
+            Picker("Sort By", selection: Binding(
+                get: { listOrder ? nil : sort },
+                set: { next in
+                    if let next { sort = next }
+                    listOrder = next == nil
+                }
+            )) {
+                Text(list.orderTitle).tag(CargoTVOSLibrarySort?.none)
+                if let shelfSort {
+                    Text(shelfSort.label).tag(Optional(sort))
+                } else {
+                    ForEach(CargoTVOSLibrarySort.allCases) { Text($0.label).tag(Optional($0)) }
+                }
+            }
+        } label: {
+            Label(listOrder ? list.orderTitle : shelfSort?.label ?? sort.label, systemImage: "arrow.up.arrow.down")
+        }
+        .cargoSecondaryButtonStyle()
+    }
+
     var body: some View {
         let gridItems = items
         NavigationStack {
@@ -321,13 +346,13 @@ struct CargoTVOSLibraryGridView: View {
                             }
                             .cargoSecondaryButtonStyle()
                         }
-                        if let filmList {
-                            // A film list is in its own order.
-                            if let progress = model.snapshot?.filmListProgress(filmList) {
-                                Text(progress.line)
-                                    .font(.cargoMetadata)
-                                    .foregroundStyle(.secondary)
-                            }
+                        if let filmList, let progress = model.snapshot?.filmListProgress(filmList) {
+                            Text(progress.line)
+                                .font(.cargoMetadata)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let filmList, !isVideoShelf {
+                            filmSortMenu(filmList)
                         } else if isVideoShelf {
                             // A video shelf has its own sort bar above the video grid.
                             EmptyView()
@@ -344,6 +369,7 @@ struct CargoTVOSLibraryGridView: View {
                         }
                     }
                     .focusSection()
+                    .onChange(of: filmList) { _, _ in listOrder = true }
 
                     if model.libraryItems.isEmpty {
                         CargoTVOSEmptyLibrary()

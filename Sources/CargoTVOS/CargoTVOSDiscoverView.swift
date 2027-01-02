@@ -364,15 +364,44 @@ struct CargoTVOSBrowseView: View {
     let route: CargoTVOSBrowseRoute
 
     @AppStorage("discoverShowWatched") private var showWatched = false
+    /// The film list controls change these. Every other source keeps the route's values.
+    @State private var filters: CargoDiscoverFilters
+    @State private var searchText: String
+    @State private var searchDraft: String
+    @State private var genres: [CargoIMDbLiteGenre] = []
     @State private var loaded: [CargoIMDbLiteSearchHit] = []
     @State private var nextPage: Int? = 1
-    @State private var isLoading = false
+    /// The query that `loaded` answers, and the one being fetched.
+    @State private var loadedQuery: CargoDiscoverQuery?
+    @State private var loadingQuery: CargoDiscoverQuery?
     @State private var error: String?
     /// Set when TMDB failed and the resident answered with a list it fetched earlier.
     @State private var cachedAt: Date?
 
+    init(route: CargoTVOSBrowseRoute) {
+        self.route = route
+        _filters = State(initialValue: route.filters)
+        _searchText = State(initialValue: route.searchText)
+        _searchDraft = State(initialValue: route.searchText)
+    }
+
+    /// The first page of what the page shows now.
+    private var query: CargoDiscoverQuery {
+        CargoDiscoverQuery(
+            kind: route.kind, source: route.source, filters: filters, searchText: searchText,
+            showWatched: route.source.isFilmList ? false : showWatched
+        )
+    }
+
+    private var isLoading: Bool { loadingQuery == query }
+
     private var hits: [CargoIMDbLiteSearchHit] {
-        loaded.filter { model.isVisibleInDiscover($0, showWatched: showWatched) }
+        loaded.filter { hit in
+            // Live, so a film marked watched leaves at once.
+            if route.source.isFilmList, filters.hideWatched,
+               model.snapshot?.titleState(for: hit.personalTitle)?.isWatched == true { return false }
+            return model.isVisibleInDiscover(hit, showWatched: showWatched)
+        }
     }
 
     var body: some View {
@@ -381,10 +410,13 @@ struct CargoTVOSBrowseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 Text(route.title).font(.cargoHero)
-                if case .filmList(let list) = route.source, let progress = model.snapshot?.filmListProgress(list) {
-                    Text(progress.line)
-                        .font(.cargoMetadata)
-                        .foregroundStyle(.secondary)
+                if case .filmList(let list) = route.source {
+                    if let progress = model.snapshot?.filmListProgress(list) {
+                        Text(progress.line)
+                            .font(.cargoMetadata)
+                            .foregroundStyle(.secondary)
+                    }
+                    filmListControls(list)
                 }
                 if let cachedAt {
                     Text("Cached results from \(cachedAt.formatted(date: .abbreviated, time: .shortened))")
@@ -422,27 +454,116 @@ struct CargoTVOSBrowseView: View {
         .scrollIndicators(.hidden)
         .cargoScreenBackground()
         .cargoFocusMemory(firstID: hits.first?.id)
-        .task { if loaded.isEmpty { await loadNext() } }
+        .task(id: query) {
+            if loadedQuery != query {
+                loaded = []
+                nextPage = 1
+                cachedAt = nil
+                error = nil
+                loadedQuery = query
+            }
+            if loaded.isEmpty { await loadNext() }
+        }
+        .task(id: model.isConnected) {
+            guard route.source.isFilmList, genres.isEmpty, model.isConnected else { return }
+            genres = (try? await model.discoverGenres()) ?? []
+        }
+    }
+
+    private func filmListControls(_ list: CargoFilmList) -> some View {
+        let year = Calendar.current.component(.year, from: Date())
+        return ScrollView(.horizontal) {
+            HStack(spacing: 24) {
+                Menu {
+                    Picker("Sort", selection: $filters.sortBy) {
+                        Text(list.orderTitle).tag(CargoDiscoverSort?.none)
+                        ForEach(CargoDiscoverSort.allCases) { Text($0.title).tag(CargoDiscoverSort?.some($0)) }
+                    }
+                } label: {
+                    Label(filters.sortBy?.title ?? list.orderTitle, systemImage: "arrow.up.arrow.down")
+                }
+                Menu {
+                    Picker("Genre", selection: $filters.genreID) {
+                        Text("Any genre").tag(Int?.none)
+                        ForEach(genres.filter { $0.mediaTypes.isEmpty || $0.mediaTypes.contains(route.kind.mediaType) }) {
+                            Text($0.name).tag(Int?.some($0.id))
+                        }
+                    }
+                } label: {
+                    Label(genres.first { $0.id == filters.genreID }?.name ?? "Genre", systemImage: "theatermasks")
+                }
+                Menu {
+                    Picker("Year", selection: Binding(
+                        get: { CargoDiscoverYearPreset.matching(filters, currentYear: year) },
+                        set: { preset in
+                            guard let preset else { return }
+                            let range = preset.range(currentYear: year)
+                            var changed = filters
+                            changed.yearFrom = range.from
+                            changed.yearTo = range.to
+                            filters = changed
+                        }
+                    )) {
+                        ForEach(CargoDiscoverYearPreset.allCases, id: \.self) {
+                            Text($0.title).tag(CargoDiscoverYearPreset?.some($0))
+                        }
+                    }
+                } label: {
+                    let preset = CargoDiscoverYearPreset.matching(filters, currentYear: year)
+                    Label(preset.flatMap { $0 == .any ? nil : $0.title } ?? "Year", systemImage: "calendar")
+                }
+                Menu {
+                    Picker("Minimum rating", selection: $filters.minRating) {
+                        ForEach(CargoDiscoverBrowser.ratingChoices, id: \.self) { rating in
+                            Text(rating.map { "\(Int($0))+" } ?? "Any rating").tag(rating)
+                        }
+                    }
+                } label: {
+                    Label(filters.minRating.map { "Rating \(Int($0))+" } ?? "Rating", systemImage: "star")
+                }
+                Menu {
+                    Toggle("Hide titles in Library", isOn: $filters.hideInLibrary)
+                    Toggle("Hide titles on Watchlist", isOn: $filters.hideOnWatchlist)
+                    Toggle("Hide Watched", isOn: $filters.hideWatched)
+                } label: {
+                    Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+                }
+                TextField("Search titles", text: $searchDraft)
+                    .onSubmit { searchText = searchDraft }
+                    .frame(width: 420)
+                if !filters.isEmpty || !searchText.isEmpty {
+                    Button("Clear") {
+                        filters = .init()
+                        searchDraft = ""
+                        searchText = ""
+                    }
+                }
+            }
+            .cargoSecondaryButtonStyle()
+            .padding(.vertical, 12)
+        }
+        .scrollClipDisabled()
+        .focusSection()
     }
 
     private func loadNext() async {
-        guard !isLoading, let page = nextPage else { return }
-        isLoading = true
+        let asked = query
+        guard loadingQuery != asked, let page = nextPage else { return }
+        loadingQuery = asked
         error = nil
-        defer { isLoading = false }
+        defer { if loadingQuery == asked { loadingQuery = nil } }
         do {
-            let result = try await model.discover(
-                CargoDiscoverQuery(
-                    kind: route.kind, source: route.source, filters: route.filters,
-                    searchText: route.searchText, page: page, showWatched: showWatched
-                )
-            )
+            var request = asked
+            request.page = page
+            let result = try await model.discover(request)
+            // An answer for filters the person has since changed is dropped.
+            guard asked == query else { return }
             cachedAt = [cachedAt, result.cachedAt].compactMap { $0 }.min()
             var seen = Set(loaded.map(\.id))
             loaded.append(contentsOf: result.results.filter { seen.insert($0.id).inserted })
             nextPage = result.nextPage.flatMap { $0 > page ? $0 : nil }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, asked == query else { return }
             self.error = error.localizedDescription
         }
     }

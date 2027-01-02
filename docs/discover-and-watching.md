@@ -20,7 +20,8 @@ Discover has a **Film Lists** source group with three lists: **Criterion Collect
 
 - Discover shows films matched to TMDB in rank or spine order, including films you do not have. Each poster line starts with the rank ("#12") or the spine ("Spine 12"). The heading counts the films in your Library and the films you watched.
 - A title page names each list that holds the film, with the rank or spine.
-- **Film List** in the Library filter shows only the films of one list, in list order. It combines with Hide Watched and the other filters on Mac and iPhone. Apple TV has it on the movie grid and the movie shelves.
+- A list page starts in list order. You can sort it by popularity, rating, newest or oldest, and filter it by genre, year and minimum rating. You can also search its titles, hide watched films, and hide films in your Library or on your Watchlist. Mac, iPhone and Apple TV have these controls. The genre filter reads TMDB genres, so a film has no genre until Cargo has looked it up.
+- **Film List** in the Library filter shows only the films of one list. It starts in list order, and you can choose another sort. It combines with Hide Watched and the other filters on Mac and iPhone. Apple TV has it on the movie grid and the movie shelves.
 - **Unwatched** rows, one per list, show the films you have and have not watched. Apple TV shows them on Home. The Mac and the iPhone show them on the Library page.
 - The resident reads each list once a week and keeps the last good copy when a source fails or returns a much shorter list. Nothing on a list is searched for or downloaded on its own.
 

@@ -18,8 +18,9 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
     /// The shared visibility rule on the loaded list. A text search shows everything. The state is live,
     /// so a title that leaves Discover goes at once and returns after Undo.
     private var visibleTitleResults: [CargoIMDbLiteSearchHit] {
-        guard browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return titleResults }
-        return titleResults.filter { coordinator.isVisibleInDiscover($0, showWatched: browser.showWatched) }
+        let results = titleResults.filter { !browser.hidesWatched(coordinator.titleState(for: $0.personalTitle)) }
+        guard browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return results }
+        return results.filter { coordinator.isVisibleInDiscover($0, showWatched: browser.showWatched) }
     }
     private var nextTitlePage: Int?
     private var paginationCheckPending = false
@@ -1131,51 +1132,63 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
             add(genre.name, to: genreMenu, action: #selector(chooseGenre(_:)), value: genre,
                 selected: browser.filters.genreID == genre.id)
         }
-        if browser.filters.keywordID != nil {
-            let kwMenu = submenu("Keyword")
-            add("Change Keyword…", to: kwMenu, action: #selector(promptKeyword))
-            add("Clear Keyword", to: kwMenu, action: #selector(clearKeyword))
-        } else {
-            add("Keyword…", to: menu, action: #selector(promptKeyword))
+        if !browser.isFilmList {
+            if browser.filters.keywordID != nil {
+                let kwMenu = submenu("Keyword")
+                add("Change Keyword…", to: kwMenu, action: #selector(promptKeyword))
+                add("Clear Keyword", to: kwMenu, action: #selector(clearKeyword))
+            } else {
+                add("Keyword…", to: menu, action: #selector(promptKeyword))
+            }
         }
         let yearMenu = submenu("Year")
         for preset in CargoDiscoverYearPreset.allCases {
             add(preset.title, to: yearMenu, action: #selector(chooseYear(_:)), value: preset,
                 selected: browser.yearPreset == preset)
         }
-        let runtimeMenu = submenu("Runtime")
-        for preset in CargoDiscoverRuntimePreset.allCases {
-            add(preset.title, to: runtimeMenu, action: #selector(chooseRuntime(_:)), value: preset,
-                selected: browser.runtimePreset == preset)
+        if !browser.isFilmList {
+            let runtimeMenu = submenu("Runtime")
+            for preset in CargoDiscoverRuntimePreset.allCases {
+                add(preset.title, to: runtimeMenu, action: #selector(chooseRuntime(_:)), value: preset,
+                    selected: browser.runtimePreset == preset)
+            }
         }
         let ratingMenu = submenu("Minimum rating")
         for rating in CargoDiscoverBrowser.ratingChoices {
             add(rating.map { "\(Int($0))+" } ?? "Any rating", to: ratingMenu, action: #selector(chooseRating(_:)),
                 value: rating ?? 0, selected: browser.filters.minRating == rating)
         }
-        let languageMenu = submenu("Language")
-        add("Any language", to: languageMenu, action: #selector(chooseLanguage(_:)), selected: browser.filters.originalLanguage == nil)
-        for option in CargoDiscoverBrowser.languageChoices {
-            add(option.name, to: languageMenu, action: #selector(chooseLanguage(_:)), value: option.code,
-                selected: browser.filters.originalLanguage == option.code)
-        }
-        let countryMenu = submenu("Country")
-        add("Any country", to: countryMenu, action: #selector(chooseCountry(_:)), selected: browser.filters.originCountry == nil)
-        for option in CargoDiscoverBrowser.countryChoices {
-            add(option.name, to: countryMenu, action: #selector(chooseCountry(_:)), value: option.code,
-                selected: browser.filters.originCountry == option.code)
+        if !browser.isFilmList {
+            let languageMenu = submenu("Language")
+            add("Any language", to: languageMenu, action: #selector(chooseLanguage(_:)), selected: browser.filters.originalLanguage == nil)
+            for option in CargoDiscoverBrowser.languageChoices {
+                add(option.name, to: languageMenu, action: #selector(chooseLanguage(_:)), value: option.code,
+                    selected: browser.filters.originalLanguage == option.code)
+            }
+            let countryMenu = submenu("Country")
+            add("Any country", to: countryMenu, action: #selector(chooseCountry(_:)), selected: browser.filters.originCountry == nil)
+            for option in CargoDiscoverBrowser.countryChoices {
+                add(option.name, to: countryMenu, action: #selector(chooseCountry(_:)), value: option.code,
+                    selected: browser.filters.originCountry == option.code)
+            }
         }
         let sortMenu = submenu("Sort")
-        add("Default", to: sortMenu, action: #selector(chooseSort(_:)), selected: browser.filters.sortBy == nil)
+        add(browser.defaultSortTitle, to: sortMenu, action: #selector(chooseSort(_:)), selected: browser.filters.sortBy == nil)
         for option in CargoDiscoverSort.allCases {
             add(option.title, to: sortMenu, action: #selector(chooseSort(_:)), value: option,
                 selected: browser.filters.sortBy == option)
         }
         menu.addItem(.separator())
-        add("Free to watch", to: menu, action: #selector(toggleFreeOnly), selected: browser.filters.freeOnly)
+        if !browser.isFilmList {
+            add("Free to watch", to: menu, action: #selector(toggleFreeOnly), selected: browser.filters.freeOnly)
+        }
         add("Hide titles in Library", to: menu, action: #selector(toggleHideLibrary), selected: browser.filters.hideInLibrary)
         add("Hide titles on Watchlist", to: menu, action: #selector(toggleHideWatchlist), selected: browser.filters.hideOnWatchlist)
-        add("Show Watched", to: menu, action: #selector(toggleShowWatched), selected: browser.showWatched)
+        if browser.isFilmList {
+            add("Hide Watched", to: menu, action: #selector(toggleHideWatched), selected: browser.filters.hideWatched)
+        } else {
+            add("Show Watched", to: menu, action: #selector(toggleShowWatched), selected: browser.showWatched)
+        }
         menu.addItem(.separator())
         add("Save Current View…", to: menu, action: #selector(promptSaveView))
         if !browser.savedViews.isEmpty {
@@ -1247,6 +1260,11 @@ final class IMDbLiteDiscoverPageViewController: PageViewController, NSSearchFiel
 
     @objc private func toggleShowWatched() {
         browser.setShowWatched(!browser.showWatched)
+        reloadTitlesFromBrowser()
+    }
+
+    @objc private func toggleHideWatched() {
+        browser.setHideWatched(!browser.filters.hideWatched)
         reloadTitlesFromBrowser()
     }
 

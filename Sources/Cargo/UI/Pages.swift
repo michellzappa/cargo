@@ -2110,6 +2110,9 @@ final class LibraryPageViewController: PageViewController {
 
     private static let videoSortPrefix = "video:"
 
+    /// The film list's own order, offered first while the filter shows one film list.
+    private static let listOrderSortKey = "list:"
+
     /// The videos on the shelf on screen, when the shelf holds only videos (YouTube, Practice). Nil otherwise.
     private var selectedShelfVideos: [LibraryItem]? {
         guard let shelfID = selectedShelfID else { return nil }
@@ -2124,15 +2127,17 @@ final class LibraryPageViewController: PageViewController {
         if selectedShelfVideos != nil {
             return CargoVideoShelfSort.allCases.map { (Self.videoSortPrefix + $0.rawValue, $0.label) }
         }
+        let listOrder = libraryFilter.list.map { [(raw: Self.listOrderSortKey, label: $0.orderTitle)] } ?? []
         guard selectedShelf != nil, !coordinator.isRemoteClientMode else {
-            return Sort.allCases.map { ($0.rawValue, $0.label) }
+            return listOrder + Sort.allCases.map { ($0.rawValue, $0.label) }
         }
-        return [(Self.shelfSortPrefix, "Library Default")]
+        return listOrder + [(Self.shelfSortPrefix, "Library Default")]
             + CargoShelfSort.allCases.map { (Self.shelfSortPrefix + $0.rawValue, $0.label) }
     }
 
     private func currentSortKey() -> String {
         if selectedShelfVideos != nil { return Self.videoSortPrefix + videoSort.rawValue }
+        if libraryFilter.list != nil, libraryFilter.listOrder { return Self.listOrderSortKey }
         if let shelf = selectedShelf, !coordinator.isRemoteClientMode {
             return Self.shelfSortPrefix + (shelf.sort?.rawValue ?? "")
         }
@@ -2144,6 +2149,11 @@ final class LibraryPageViewController: PageViewController {
             videoSort = CargoVideoShelfSort(stored: String(raw.dropFirst(Self.videoSortPrefix.count)))
             return
         }
+        if raw == Self.listOrderSortKey {
+            libraryFilter.listOrder = true
+            return
+        }
+        if libraryFilter.list != nil { libraryFilter.listOrder = false }
         guard raw.hasPrefix(Self.shelfSortPrefix) else {
             if let next = Sort(rawValue: raw) { sort = next }
             return

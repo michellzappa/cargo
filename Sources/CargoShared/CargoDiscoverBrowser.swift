@@ -79,7 +79,7 @@ struct CargoDiscoverCodeOption: Hashable, Identifiable, Sendable {
 struct CargoDiscoverChip: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case source, genre, keyword, year, runtime, rating, language, country, freeOnly, sortBy
-        case hideInLibrary, hideOnWatchlist, showWatched
+        case hideInLibrary, hideOnWatchlist, showWatched, hideWatched
     }
 
     let kind: Kind
@@ -258,7 +258,8 @@ final class CargoDiscoverBrowser {
         genreName = filters.genreID.flatMap { id in genres.first { $0.id == id }?.name }
         keywordName = nil
         searchText = view.query.searchText
-        setShowWatched(view.query.showWatched)
+        // A film list view says nothing about Show Watched, so it must not change the person's choice.
+        if !view.query.source.isFilmList { setShowWatched(view.query.showWatched) }
         remember(source, for: kind)
     }
 
@@ -333,6 +334,22 @@ final class CargoDiscoverBrowser {
     func setSortBy(_ value: CargoDiscoverSort?) { filters.sortBy = value }
     func setHideInLibrary(_ value: Bool) { filters.hideInLibrary = value }
     func setHideOnWatchlist(_ value: Bool) { filters.hideOnWatchlist = value }
+    func setHideWatched(_ value: Bool) { filters.hideWatched = value }
+
+    /// A film list has no TMDB query behind it, so the menus leave out keyword, runtime, language,
+    /// country and Free to watch, and offer Hide Watched in place of Show Watched.
+    var isFilmList: Bool { source.isFilmList }
+
+    /// Whether Hide Watched on a film list takes this title out. The pages ask it with the live state,
+    /// so a film marked watched leaves at once.
+    func hidesWatched(_ state: CargoTitleState?) -> Bool {
+        isFilmList && filters.hideWatched && state?.isWatched == true
+    }
+
+    /// The name of the "no sort" choice.
+    var defaultSortTitle: String {
+        if case .filmList(let list) = source { list.orderTitle } else { "Default" }
+    }
 
     func setShowWatched(_ value: Bool) {
         showWatched = value
@@ -377,7 +394,12 @@ final class CargoDiscoverBrowser {
         if filters.hideInLibrary { chips.append(.init(kind: .hideInLibrary, label: "Hide in Library")) }
         if filters.hideOnWatchlist { chips.append(.init(kind: .hideOnWatchlist, label: "Hide on Watchlist")) }
         if showWatched { chips.append(.init(kind: .showWatched, label: "Showing Watched")) }
-        return chips
+        if filters.hideWatched { chips.append(.init(kind: .hideWatched, label: "Hide Watched")) }
+        // A filter the source cannot apply has no chip.
+        let unused: Set<CargoDiscoverChip.Kind> = isFilmList
+            ? [.keyword, .runtime, .language, .country, .freeOnly, .showWatched]
+            : [.hideWatched]
+        return chips.filter { !unused.contains($0.kind) }
     }
 
     func remove(_ chip: CargoDiscoverChip) {
@@ -395,6 +417,7 @@ final class CargoDiscoverBrowser {
         case .hideInLibrary: setHideInLibrary(false)
         case .hideOnWatchlist: setHideOnWatchlist(false)
         case .showWatched: setShowWatched(false)
+        case .hideWatched: setHideWatched(false)
         }
     }
 

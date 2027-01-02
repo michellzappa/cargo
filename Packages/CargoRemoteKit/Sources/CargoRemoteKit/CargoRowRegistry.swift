@@ -679,16 +679,21 @@ public struct CargoLibraryFilter: Equatable, Sendable {
     public var check: CargoLibraryCheck?
     /// Only the films of one film list. Combines with the two above.
     public var list: CargoFilmList?
+    /// With a film list: rows follow the list's rank (`CargoFilmList.orderTitle`). A sort choice turns it off.
+    public var listOrder: Bool
 
     public static let filmListTitle = "Film List"
     public static let hideWatchedTitle = "Hide Watched"
     public static let showOnlyTitle = "Show Only"
     public static let everythingTitle = "Everything"
 
-    public init(hideWatched: Bool = false, check: CargoLibraryCheck? = nil, list: CargoFilmList? = nil) {
+    public init(
+        hideWatched: Bool = false, check: CargoLibraryCheck? = nil, list: CargoFilmList? = nil, listOrder: Bool = true
+    ) {
         self.hideWatched = hideWatched
         self.check = check
         self.list = list
+        self.listOrder = listOrder
     }
 
     /// True when the filter hides some rows.
@@ -701,14 +706,15 @@ public struct CargoLibraryFilter: Equatable, Sendable {
     }
 
     /// The order of a filtered list: under Leaving Soon the title that leaves first comes first, else the
-    /// order stays as given. A film list without that check is in list order.
+    /// order stays as given. A film list without that check is in list order while `listOrder` is on, else it
+    /// keeps the chosen sort.
     public func ordered<Item>(
         _ items: [Item], id: (Item) -> String, leavingSoon: [CargoCleanupTitle], listRank: [String: Int] = [:]
     ) -> [Item] {
         let rank: [String: Int]
         if check == .leavingSoon {
             rank = Dictionary(leavingSoon.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
-        } else if list != nil {
+        } else if list != nil, listOrder {
             rank = listRank
         } else {
             return items
