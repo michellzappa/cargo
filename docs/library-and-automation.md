@@ -114,7 +114,7 @@ Cargo stores viewing history by IMDb or TMDB ID and episode (`CargoViewingEvent`
 
 ## Background MKV key-frame pre-scan
 
-After each library scan, Cargo runs a background `ffprobe` pass to cache MKV key-frame indexes for files that need remuxing, newest titles first, so seeking works immediately on first play on iPhone and Apple TV. If a playback session starts, the pre-scan pauses right away so streaming keeps full priority. Inspect progress under `keyframeScan` in `cargoctl status`.
+After each library scan, Cargo runs a background pass that saves the key frames of the files that need remuxing. It reads them from the index inside the file, and uses `ffprobe` to read the whole file only when there is none. It works on the newest titles first, so seeking works immediately on first play on iPhone and Apple TV. If a playback session starts, the pre-scan pauses right away so streaming keeps full priority. Inspect progress under `keyframeScan` in `cargoctl status`.
 
 ## File Health
 

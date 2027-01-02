@@ -6,17 +6,13 @@ import OSLog
 // On-demand VOD HLS for files whose video is copied: H.264 into MPEG-TS, and
 // HEVC into fragmented MP4 for a client that decodes HEVC (cargo#433).
 //
-// The resident scans the video keyframes once. The scan gives the segment
+// The resident reads the video keyframes once, from the container index
+// (`CargoContainerIndex`) or, when the file has none it can use, from an
+// ffprobe scan of every packet. The keyframes give the segment
 // layout for `CargoHLSPlan`, so the stream has one finished playlist like
 // the transcoded streams. Each segment is made with ffmpeg when the
 // player asks for it. AVPlayer sees a finite stream with an exact duration
 // and can seek.
-
-/// One video keyframe. `packet` is the index of the packet in file order.
-struct CargoVODKeyframe: Codable, Equatable, Sendable {
-    let pts: Double
-    let packet: Int
-}
 
 /// The keyframe index of one file. It is cached on disk.
 struct CargoVODIndex: Codable, Equatable, Sendable {
@@ -50,7 +46,10 @@ enum CargoVODPlanner {
         // Keep keyframes that rise strictly and lie inside the file.
         var usable: [CargoVODKeyframe] = []
         for keyframe in keyframes where keyframe.pts >= 0 && keyframe.pts < totalDuration {
-            if let last = usable.last, keyframe.pts <= last.pts || keyframe.packet <= last.packet { continue }
+            if let last = usable.last {
+                if keyframe.pts <= last.pts { continue }
+                if let packet = keyframe.packet, let previous = last.packet, packet <= previous { continue }
+            }
             usable.append(keyframe)
         }
         guard let first = usable.first else { return [] }
@@ -87,15 +86,29 @@ enum CargoVODPlanner {
             let start = i == 0 ? 0 : cut.pts
             let isLast = i == cuts.count - 1
             let endPlaylist = isLast ? totalDuration : cuts[i + 1].pts
-            result.append(CargoHLSPlan.Segment(
+            var segment = CargoHLSPlan.Segment(
                 start: start,
                 length: endPlaylist - start,
                 seekTime: cut.pts,
                 mediaLength: endPlaylist - cut.pts,
-                packetCount: isLast ? nil : cuts[i + 1].packet - cut.packet
-            ))
+                packetCount: nil
+            )
+            if !isLast {
+                let next = cuts[i + 1]
+                if let from = cut.packet, let to = next.packet {
+                    segment.packetCount = to - from
+                } else {
+                    segment.blocks = CargoHLSPlan.BlockSpan(from: cut, to: next)
+                }
+            }
+            result.append(segment)
         }
         return result
+    }
+
+    /// The source times where `segments` cuts a file that has these keyframes.
+    static func cutTimes(_ keyframes: [CargoVODKeyframe]) -> [Double] {
+        segments(keyframes: keyframes, totalDuration: .greatestFiniteMagnitude).map(\.seekTime)
     }
 
     /// True when the first play of the file uses the key-frame index: Cargo
@@ -653,18 +666,21 @@ actor CargoVODHLS {
             let tempURL = updated.directory.appendingPathComponent(name + ".part")
             let initURL = updated.directory.appendingPathComponent(CargoHLSPlan.initSegmentName)
             let withAudio = !CargoVODPlanner.runsWithoutAudio(segment: segment, firstAudioTime: updated.firstAudioTime)
-            process.arguments = CargoVODPlanner.ffmpegArguments(
-                source: updated.source.path,
-                output: tempURL.path,
-                segment: segment,
-                copyAudio: updated.copyAudio,
-                audioFrame: updated.audioFrame,
-                format: format,
-                videoTag: updated.videoTag,
-                keepsDolbyVision: updated.keepsDolbyVision,
-                withAudio: withAudio,
-                audioStream: updated.audioStream
-            )
+            let source = updated.source
+            let arguments: @Sendable (CargoHLSPlan.Segment) -> [String] = { [session = updated] segment in
+                CargoVODPlanner.ffmpegArguments(
+                    source: source.path,
+                    output: tempURL.path,
+                    segment: segment,
+                    copyAudio: session.copyAudio,
+                    audioFrame: session.audioFrame,
+                    format: format,
+                    videoTag: session.videoTag,
+                    keepsDolbyVision: session.keepsDolbyVision,
+                    withAudio: withAudio,
+                    audioStream: session.audioStream
+                )
+            }
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [weak self] finished in
@@ -683,15 +699,40 @@ actor CargoVODHLS {
                 }
                 Task { await self?.finish(token: token, index: index, success: ok) }
             }
-            do {
-                try process.run()
-                updated.running[index] = process
-                sessions[token] = updated
-            } catch {
-                sessions[token] = updated
-                logger.error("VOD ffmpeg failed to start: \(error.localizedDescription, privacy: .public)")
-                finish(token: token, index: index, success: false)
+            // The job holds its slot from here, also while its packets are counted.
+            updated.running[index] = process
+            sessions[token] = updated
+            guard let span = segment.blocks else {
+                process.arguments = arguments(segment)
+                launch(process, token: token, index: index)
+                continue
             }
+            Task.detached(priority: .userInitiated) { [weak self] in
+                var counted = segment
+                counted.packetCount = CargoContainerIndex.packetCount(in: source, from: span.from, to: span.to)
+                await self?.launch(counted.packetCount == nil ? nil : arguments(counted), token: token, index: index)
+            }
+        }
+    }
+
+    /// Starts a job whose packets are now counted. The session may be gone.
+    private func launch(_ arguments: [String]?, token: String, index: Int) {
+        guard let process = sessions[token]?.running[index] else { return }
+        guard let arguments else {
+            logger.error("VOD segment \(index, privacy: .public): the Matroska blocks do not match the Cues")
+            finish(token: token, index: index, success: false)
+            return
+        }
+        process.arguments = arguments
+        launch(process, token: token, index: index)
+    }
+
+    private func launch(_ process: Process, token: String, index: Int) {
+        do {
+            try process.run()
+        } catch {
+            logger.error("VOD ffmpeg failed to start: \(error.localizedDescription, privacy: .public)")
+            finish(token: token, index: index, success: false)
         }
     }
 
@@ -850,12 +891,19 @@ actor CargoVODHLS {
         return (key, indexDirectory.appendingPathComponent("\(key).json"), size, mtime)
     }
 
-    /// Read video packets only. No decode.
+    /// The keyframes of the container index. When the file has none that this
+    /// reads, ffprobe reads every video packet (no decode).
     /// `shouldStop`, when given, runs twice a second on a helper thread while
     /// ffprobe reads. True ends ffprobe, and the scan returns nil.
     nonisolated static func scan(
         source: URL, ffprobe: String, size: Int64, mtime: Double, shouldStop: (() -> Bool)? = nil
     ) -> CargoVODIndex? {
+        if let native = CargoContainerIndex.read(source, cuts: CargoVODPlanner.cutTimes) {
+            return CargoVODIndex(
+                path: source.path, size: size, mtime: mtime,
+                packetCount: native.packetCount, keyframes: native.keyframes
+            )
+        }
         let process = Process()
         let stdout = Pipe()
         process.executableURL = URL(fileURLWithPath: ffprobe)
