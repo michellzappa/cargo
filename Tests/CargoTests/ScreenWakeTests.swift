@@ -21,6 +21,13 @@ private final class FakeWaker: CargoScreenWaking {
         volumePresses.append(up)
         return .sent(deviceName: target.deviceName)
     }
+
+    private(set) var slept: [CargoWakeTarget] = []
+
+    func sleep(_ target: CargoWakeTarget, screenName: String) async -> CargoWakeOutcome {
+        slept.append(target)
+        return .sent(deviceName: target.deviceName)
+    }
 }
 
 @MainActor
@@ -182,6 +189,20 @@ final class ScreenWakeTests: XCTestCase {
         XCTAssertEqual(players.pending(for: screenID).count, 1)
         let (badStep, _) = try await post(#"{"type":"volume","step":5}"#)
         XCTAssertEqual(badStep, 400)
+
+        // Sleep reaches the linked Apple TV of a screen that is offline in Cargo.
+        func sleep(_ id: UUID) async -> Int {
+            await router.handle(CargoAPIRequest(
+                method: "POST", uri: "/v1/screens/sleep",
+                headers: ["authorization": "Bearer t"], body: Data(#"{"target":"\#(id.uuidString)"}"#.utf8)
+            )).statusCode
+        }
+        let slept = await sleep(screenID)
+        XCTAssertEqual(slept, 200)
+        XCTAssertEqual(waker.slept.map(\.deviceID), ["AA:BB"])
+        let unknown = await sleep(UUID())
+        XCTAssertNotEqual(unknown, 200)
+        XCTAssertEqual(waker.slept.count, 1)
 
         waker.wakeDevices = []
         let (unlinkedVolume, _) = try await post(#"{"type":"volume","step":-1}"#)

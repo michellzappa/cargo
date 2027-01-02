@@ -113,6 +113,18 @@ final class AppleTVPlaybackService {
         }
     }
 
+    /// Puts the Apple TV to sleep. The TV turns off too when the Apple TV setting
+    /// "Control TVs and Receivers" is on.
+    func sleep(deviceID: String, deviceName: String) async -> CargoWakeOutcome {
+        switch await connectedDevice(deviceID: deviceID, deviceName: deviceName) {
+        case .failure(let outcome):
+            return outcome.value
+        case .success(let name):
+            manager.pressButton(.sleep)
+            return .sent(deviceName: name)
+        }
+    }
+
     private struct ConnectionFailure: Error {
         let value: CargoWakeOutcome
     }

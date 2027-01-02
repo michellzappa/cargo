@@ -175,4 +175,5 @@ protocol CargoScreenWaking: AnyObject {
     func wake(_ target: CargoWakeTarget, screenName: String) async -> CargoWakeOutcome
     /// Presses the Apple TV's volume button once.
     func pressVolume(up: Bool, target: CargoWakeTarget) async -> CargoWakeOutcome
+    func sleep(_ target: CargoWakeTarget, screenName: String) async -> CargoWakeOutcome
 }

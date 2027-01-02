@@ -1200,6 +1200,18 @@
       "notes": "A play command to an offline screen wakes it."
     },
     {
+      "id": "sleep-apple-tv",
+      "name": "Put an Apple TV to sleep",
+      "area": "Remote control and screens",
+      "surfaces": {
+        "mac": "no",
+        "ios": "no",
+        "tv": "no",
+        "cli": "ships"
+      },
+      "notes": "The TV turns off with it. Casa uses the same route, /v1/screens/sleep."
+    },
+    {
       "id": "remote-pickup",
       "name": "Tell the controller when a command is not picked up",
       "area": "Remote control and screens",

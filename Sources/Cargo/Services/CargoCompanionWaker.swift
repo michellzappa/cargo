@@ -44,4 +44,18 @@ final class CargoCompanionWaker: CargoScreenWaking {
         tail = task
         return await task.value
     }
+
+    /// In the same queue as a wake.
+    func sleep(_ target: CargoWakeTarget, screenName: String) async -> CargoWakeOutcome {
+        let previous = tail
+        let service = service
+        let task = Task { @MainActor () -> CargoWakeOutcome in
+            _ = await previous?.value
+            return await service.sleep(deviceID: target.deviceID, deviceName: target.deviceName)
+        }
+        tail = task
+        let outcome = await task.value
+        log(outcome.succeeded ? .info : .warning, "Sleep of \(screenName) \(outcome.succeeded ? "sent" : "failed")", outcome.message)
+        return outcome
+    }
 }

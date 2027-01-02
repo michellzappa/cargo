@@ -176,7 +176,7 @@ Available tools:
 - **Library and clean-up:** `cargo_library`, `cargo_shelves`, `cargo_disk`, `cargo_cleanup`, `cargo_health`, `cargo_trash`
 - **Acquisition, Following, and Calendar:** `cargo_get`, `cargo_search_releases`, `cargo_send_release`, `cargo_transfer`, `cargo_inbox`, `cargo_subscriptions`, `cargo_ledger`, `cargo_calendar`
 - **Extensions:** `cargo_extensions`, `cargo_jobs`
-- **Playback, screens, and pairing:** `cargo_streams`, `cargo_playback`, `cargo_markers`, `cargo_subtitles`, `cargo_players`, `cargo_player_commands`, `cargo_player`, `cargo_handoff`, `cargo_pairing`, `cargo_paired_devices`, `cargo_screens`, `cargo_wake`
+- **Playback, screens, and pairing:** `cargo_streams`, `cargo_playback`, `cargo_markers`, `cargo_subtitles`, `cargo_players`, `cargo_player_commands`, `cargo_player`, `cargo_handoff`, `cargo_pairing`, `cargo_paired_devices`, `cargo_screens`, `cargo_wake`, `cargo_sleep`
 - **Theater:** `cargo_theater`
 - **Settings, direct commands, and logs:** `cargo_settings`, `cargo_refresh`, `cargo_command`, `cargo_local`, `cargo_putio`, `cargo_logs`
 
