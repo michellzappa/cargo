@@ -1365,10 +1365,10 @@ final class CargoTVOSClientModel {
         try await connectedAPI().search(query: query)
     }
 
-    /// Sends one release to Put.io. With an IMDb ID Cargo tracks it under the title, like the iPhone does.
+    /// Only Watchlist items support acquisition tracking and retries with the same request ID.
     func sendRelease(_ release: CargoRemoteSearchResult, imdbID: String?, requestID: UUID) async throws {
         let api = try connectedAPI()
-        if let imdbID, !imdbID.isEmpty {
+        if let imdbID, !imdbID.isEmpty, snapshot?.watchlist.contains(where: { $0.id == imdbID }) == true {
             snapshot = try await api.execute(.sendWatchlistRelease(
                 imdbID: imdbID, url: release.link, title: release.title, requestID: requestID
             ))
