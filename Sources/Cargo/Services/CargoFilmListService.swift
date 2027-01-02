@@ -18,6 +18,10 @@ final class CargoFilmListService {
         var year: Int?
         var posterURL: String?
         var rating: Double?
+        /// Nil in a match saved before Cargo kept these, which asks TMDB once more. Empty when TMDB has none.
+        var genreIDs: [Int]?
+        var popularity: Double?
+        var releaseDate: String?
         /// TMDB answered for this film. A Letterboxd film page alone leaves it false.
         var enriched = false
         var checkedAt = Date()
@@ -62,7 +66,7 @@ final class CargoFilmListService {
     // MARK: Reading
 
     /// The films of a list that TMDB knows, in rank order, for the Discover grid.
-    func discoverHits(for list: CargoFilmList) -> [CargoIMDbLiteSearchHit] {
+    func discoverEntries(for list: CargoFilmList) -> [CargoDiscoverListEntry] {
         guard let data = store.lists.first(where: { $0.list == list }) else { return [] }
         return data.entries.compactMap { entry in
             guard let tmdbID = entry.tmdbID else { return nil }
@@ -73,7 +77,13 @@ final class CargoFilmListService {
                 libraryItemID: nil, isWatchlisted: false
             )
             hit.rankLabel = list.rankLabel(entry.rank)
-            return hit
+            return CargoDiscoverListEntry(
+                hit: hit, genreNames: nil,
+                facts: CargoDiscoverFilmFacts(
+                    genreIDs: Set(match?.genreIDs ?? []), popularity: match?.popularity,
+                    releaseDate: match?.releaseDate
+                )
+            )
         }
     }
 
@@ -195,8 +205,12 @@ final class CargoFilmListService {
         [entry.imdbID, entry.tmdbID.map { "tmdb:\(entry.isTV ? "tv" : "movie"):\($0)" }].compactMap { $0 }
     }
 
+    /// A cached match that names another TMDB title than the list does is stale, and Cargo does not use it.
     private func match(for entry: CargoFilmListEntry) -> Match? {
-        Self.keys(for: entry).lazy.compactMap { self.store.matches[$0] }.first
+        Self.keys(for: entry).lazy.compactMap { self.store.matches[$0] }.first { match in
+            guard let listed = entry.tmdbID, let cached = match.tmdbID else { return true }
+            return listed == cached && entry.isTV == match.isTV
+        }
     }
 
     /// The entry with the IDs and the title that a lookup added.
@@ -211,35 +225,73 @@ final class CargoFilmListService {
         return entry
     }
 
-    private struct MovieDetails: Decodable {
+    /// A `movie/{id}` or `tv/{id}` answer.
+    private struct Details: Decodable {
+        struct Genre: Decodable { let id: Int }
         let title: String?
+        let name: String?
         let posterPath: String?
         let voteAverage: Double?
         let imdbID: String?
+        let genres: [Genre]?
+        let popularity: Double?
+        let releaseDate: String?
+        let firstAirDate: String?
         enum CodingKeys: String, CodingKey {
-            case title, posterPath = "poster_path", voteAverage = "vote_average", imdbID = "imdb_id"
+            case title, name, genres, popularity
+            case posterPath = "poster_path", voteAverage = "vote_average", imdbID = "imdb_id"
+            case releaseDate = "release_date", firstAirDate = "first_air_date"
         }
     }
 
+    /// A `find/{imdb}` answer.
+    private struct Found: Decodable {
+        struct Item: Decodable {
+            let id: Int
+            let title: String?
+            let name: String?
+            let posterPath: String?
+            let voteAverage: Double?
+            let genreIDs: [Int]?
+            let popularity: Double?
+            let releaseDate: String?
+            let firstAirDate: String?
+            enum CodingKeys: String, CodingKey {
+                case id, title, name, popularity
+                case posterPath = "poster_path", voteAverage = "vote_average", genreIDs = "genre_ids"
+                case releaseDate = "release_date", firstAirDate = "first_air_date"
+            }
+        }
+        let movieResults: [Item]
+        let tvResults: [Item]
+        enum CodingKeys: String, CodingKey { case movieResults = "movie_results", tvResults = "tv_results" }
+    }
+
     private func lookUp(_ entry: CargoFilmListEntry, tmdb: TMDBClient) async throws -> Match {
-        var match = Match(tmdbID: entry.tmdbID, imdbID: entry.imdbID, isTV: entry.isTV, enriched: true)
+        var match = Match(tmdbID: entry.tmdbID, imdbID: entry.imdbID, isTV: entry.isTV, genreIDs: [], enriched: true)
         func poster(_ path: String?) -> String? { path.map { "https://image.tmdb.org/t/p/w500\($0)" } }
         do {
-            if let id = entry.tmdbID, !entry.isTV {
-                let movie: MovieDetails = try await tmdb.get("movie/\(id)", [:])
-                match.title = movie.title
-                match.posterURL = poster(movie.posterPath)
-                match.rating = movie.voteAverage
-                match.imdbID = entry.imdbID ?? CargoIMDbLiteKey.normalized(movie.imdbID)
+            if let id = entry.tmdbID {
+                let details: Details = try await tmdb.get("\(entry.isTV ? "tv" : "movie")/\(id)", [:])
+                match.title = details.title ?? details.name
+                match.posterURL = poster(details.posterPath)
+                match.rating = details.voteAverage
+                match.imdbID = entry.imdbID ?? CargoIMDbLiteKey.normalized(details.imdbID)
+                match.genreIDs = details.genres?.map(\.id) ?? []
+                match.popularity = details.popularity
+                match.releaseDate = details.releaseDate ?? details.firstAirDate
             } else if let imdbID = entry.imdbID {
-                let found: TMDBClient.FindEnvelope = try await tmdb.get("find/\(imdbID)", ["external_source": "imdb_id"])
+                let found: Found = try await tmdb.get("find/\(imdbID)", ["external_source": "imdb_id"])
                 if let result = found.movieResults.first ?? found.tvResults.first {
                     match.tmdbID = result.id
                     match.isTV = found.movieResults.isEmpty
                     match.title = result.title ?? result.name
-                    match.year = (result.releaseDate ?? result.firstAirDate).flatMap { Int($0.prefix(4)) }
+                    match.releaseDate = result.releaseDate ?? result.firstAirDate
+                    match.year = match.releaseDate.flatMap { Int($0.prefix(4)) }
                     match.posterURL = poster(result.posterPath)
                     match.rating = result.voteAverage
+                    match.genreIDs = result.genreIDs ?? []
+                    match.popularity = result.popularity
                 }
             }
         } catch TMDBClient.ClientError.notFound {
@@ -249,7 +301,9 @@ final class CargoFilmListService {
     }
 
     private func needsLookup(_ entry: CargoFilmListEntry) -> Bool {
-        guard let match = match(for: entry), match.enriched else { return true }
+        // A film with neither ID has nothing to ask TMDB about.
+        guard !Self.keys(for: entry).isEmpty else { return false }
+        guard let match = match(for: entry), match.enriched, match.genreIDs != nil else { return true }
         return match.posterURL == nil && Date().timeIntervalSince(match.checkedAt) > 30 * 86_400
     }
 

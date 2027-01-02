@@ -94,7 +94,7 @@
     },
     {
       "id": "film-lists",
-      "name": "Film lists (Criterion, Letterboxd Top 500, IMDb Top 250): full list in Discover, Library filter, rank on title pages and unwatched rows",
+      "name": "Film lists (Criterion, Letterboxd Top 500, IMDb Top 250): full list in Discover, Library filter, sort and filter a list, rank on title pages and unwatched rows",
       "area": "Discover",
       "owner": "CargoFilmLists (CargoRemoteKit), resident CargoFilmListService",
       "surfaces": {

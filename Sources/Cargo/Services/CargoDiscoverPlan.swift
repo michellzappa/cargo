@@ -13,6 +13,14 @@ struct CargoDiscoverTMDBRequest: Equatable, Sendable {
 struct CargoDiscoverListEntry: Equatable, Sendable {
     let hit: CargoIMDbLiteSearchHit
     let genreNames: [String]?
+    /// Film lists only: the TMDB facts that filters and sorts read.
+    var facts: CargoDiscoverFilmFacts? = nil
+}
+
+struct CargoDiscoverFilmFacts: Equatable, Sendable {
+    let genreIDs: Set<Int>
+    let popularity: Double?
+    let releaseDate: String?
 }
 
 /// Maps a `CargoDiscoverQuery` to a TMDB request or a local list. Pure: no network, no state.
@@ -209,11 +217,46 @@ enum CargoDiscoverPlan: Equatable, Sendable {
                 Candidate(
                     year: entry.hit.year,
                     rating: entry.hit.tmdbRating,
-                    genreIDs: entry.genreNames.map { Set($0.compactMap { idsByName[TMDBClient.normalize($0)] }) }
+                    genreIDs: entry.facts?.genreIDs
+                        ?? entry.genreNames.map { Set($0.compactMap { idsByName[TMDBClient.normalize($0)] }) }
                 ),
                 query: query
             )
         }
+    }
+
+    /// Sorts a film list before paging. No sort keeps the list's order. Ties keep it too, and a film
+    /// with no value for the sort goes last.
+    static func sortFilmList(_ entries: [CargoDiscoverListEntry], by sort: CargoDiscoverSort?) -> [CargoDiscoverListEntry] {
+        switch sort {
+        case nil: entries
+        case .popularity: ordered(entries, descending: true) { $0.facts?.popularity }
+        case .rating: ordered(entries, descending: true) { entry in entry.hit.tmdbRating.flatMap { $0 > 0 ? $0 : nil } }
+        case .newest: ordered(entries, descending: true, by: releaseKey)
+        case .oldest: ordered(entries, descending: false, by: releaseKey)
+        }
+    }
+
+    /// An ISO date, or the year when TMDB has no date.
+    private static func releaseKey(_ entry: CargoDiscoverListEntry) -> String? {
+        if let date = entry.facts?.releaseDate, !date.isEmpty { return date }
+        return entry.hit.year.map(String.init)
+    }
+
+    private static func ordered<Value: Comparable>(
+        _ entries: [CargoDiscoverListEntry], descending: Bool, by value: (CargoDiscoverListEntry) -> Value?
+    ) -> [CargoDiscoverListEntry] {
+        entries.enumerated()
+            .map { (offset: $0.offset, entry: $0.element, value: value($0.element)) }
+            .sorted { lhs, rhs in
+                switch (lhs.value, rhs.value) {
+                case let (left?, right?) where left != right: descending ? left > right : left < right
+                case (_?, nil): true
+                case (nil, _?): false
+                default: lhs.offset < rhs.offset
+                }
+            }
+            .map(\.entry)
     }
 
     /// Drops titles the query asks to hide. Uses the same status as the Discover row badge.

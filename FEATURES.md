@@ -20,7 +20,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Discover rows: Trending, For You, On My Services, Free, New and Top Rated | ✓ | ✓ | ✓ | ✓ |  |
 | TV sections: Returning from your library, Premieres and On the air | ✓ | ✓ | ✓ | ✓ |  |
 | Discover charts: IMDb MovieMeter and Top 250, Rotten Tomatoes, Trakt, YTS | ✓ | ✓ | – | ✓ | Apple TV has the IMDb Top 250 row only. |
-| Film lists (Criterion, Letterboxd Top 500, IMDb Top 250): full list in Discover, Library filter, rank on title pages and unwatched rows | ✓ | ✓ | ✓ | ✓ | Apple TV has the unwatched rows on Home. The Mac and the iPhone have them on the Library page. cargoctl lists status and refreshes; cargoctl discover reads a list. |
+| Film lists (Criterion, Letterboxd Top 500, IMDb Top 250): full list in Discover, Library filter, sort and filter a list, rank on title pages and unwatched rows | ✓ | ✓ | ✓ | ✓ | Apple TV has the unwatched rows on Home. The Mac and the iPhone have them on the Library page. cargoctl lists status and refreshes; cargoctl discover reads a list. |
 | Filter Discover by genre, keyword, year, runtime, rating, language, country, Free to watch, and sort | ✓ | ✓ | – | ✓ | Apple TV has the Show Watched toggle only. |
 | Discover hides watched and Not Interested titles, with Show Watched | ✓ | ✓ | ✓ | ✓ |  |
 | Browse by streaming service | ✓ | ✓ | ✓ | ✓ | Full regional TMDB streaming catalog ordered by regional priority with My Services pinned first. |

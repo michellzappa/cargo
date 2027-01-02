@@ -1009,6 +1009,11 @@ Criterion Collection, Letterboxd Top 500 and IMDb Top 250. The code says "film l
 - Sources: Wikidata P12279 for Criterion (criterion.com answers 403), the official Letterboxd list and film pages (one page per second, each film page once), and `chartTitles` on the IMDb GraphQL API (the imdb.com chart page is a JavaScript challenge). Do not fetch these pages from a shell.
 - A fetch replaces the saved list only when `CargoFilmListRefreshPolicy.accepts` takes its length.
 - `cargoctl film-lists [refresh]` and MCP `cargo_film_lists`. Failures are in the `film-lists` log category.
+- A list page in Discover is filtered and sorted in the resident before paging (`CargoDiscoverPlan.filterLocal`
+  and `sortFilmList`), from the TMDB facts in each saved match. `CargoDiscoverQuery.validated()` drops the
+  filters a list cannot apply. A new filter must work here or be dropped there and hidden on every screen.
+- In the Library a film list keeps the chosen sort. `CargoLibraryFilter.listOrder` is the list's own order,
+  on until the person picks a sort.
 
 ## Shelves
 

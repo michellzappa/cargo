@@ -87,6 +87,7 @@ final class LibraryFilterPullDownButton: NSPopUpButton, NSMenuDelegate {
     @objc private func pickList(_ sender: NSMenuItem) {
         var filter = current()
         filter.list = (sender.representedObject as? String).flatMap(CargoFilmList.init(rawValue:))
+        filter.listOrder = true
         onChange(filter)
         refreshFace()
     }

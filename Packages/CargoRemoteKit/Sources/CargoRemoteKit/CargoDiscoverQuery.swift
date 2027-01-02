@@ -227,13 +227,17 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
     public var maxRuntime: Int?
     public var freeOnly: Bool
     public var sortBy: CargoDiscoverSort?
+    /// Film lists only. A film list shows every film, so hiding watched ones is a filter of its own.
+    public var hideWatched: Bool
 
     public init(
         genreID: Int? = nil, yearFrom: Int? = nil, yearTo: Int? = nil, minRating: Double? = nil,
         hideInLibrary: Bool = false, hideOnWatchlist: Bool = false,
         keywordID: Int? = nil, originCountry: String? = nil, originalLanguage: String? = nil,
-        minRuntime: Int? = nil, maxRuntime: Int? = nil, freeOnly: Bool = false, sortBy: CargoDiscoverSort? = nil
+        minRuntime: Int? = nil, maxRuntime: Int? = nil, freeOnly: Bool = false, sortBy: CargoDiscoverSort? = nil,
+        hideWatched: Bool = false
     ) {
+        self.hideWatched = hideWatched
         self.genreID = genreID
         self.yearFrom = yearFrom
         self.yearTo = yearTo
@@ -251,7 +255,7 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case genreID, yearFrom, yearTo, minRating, hideInLibrary, hideOnWatchlist
-        case keywordID, originCountry, originalLanguage, minRuntime, maxRuntime, freeOnly, sortBy
+        case keywordID, originCountry, originalLanguage, minRuntime, maxRuntime, freeOnly, sortBy, hideWatched
     }
 
     public init(from decoder: Decoder) throws {
@@ -269,6 +273,7 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
         maxRuntime = try c.decodeIfPresent(Int.self, forKey: .maxRuntime)
         freeOnly = try c.decodeIfPresent(Bool.self, forKey: .freeOnly) ?? false
         sortBy = try c.decodeIfPresent(CargoDiscoverSort.self, forKey: .sortBy)
+        hideWatched = try c.decodeIfPresent(Bool.self, forKey: .hideWatched) ?? false
     }
 
     /// Leaves out new optional fields when nil or false, keeping older wire JSON identical.
@@ -287,6 +292,7 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
         try c.encodeIfPresent(maxRuntime, forKey: .maxRuntime)
         if freeOnly { try c.encode(true, forKey: .freeOnly) }
         try c.encodeIfPresent(sortBy, forKey: .sortBy)
+        if hideWatched { try c.encode(true, forKey: .hideWatched) }
     }
 
     public var isEmpty: Bool { self == CargoDiscoverFilters() }
@@ -296,6 +302,7 @@ public struct CargoDiscoverFilters: Codable, Hashable, Sendable {
         var copy = self
         copy.hideInLibrary = false
         copy.hideOnWatchlist = false
+        copy.hideWatched = false
         return copy
     }
 }
@@ -392,6 +399,19 @@ public struct CargoDiscoverQuery: Codable, Hashable, Sendable {
         case .extensionCatalog(let extensionID, let catalogID, _):
             guard CargoExtensionProtocol.isValidIdentifier(extensionID),
                   CargoExtensionProtocol.isValidIdentifier(catalogID) else { return nil }
+        }
+        // A film list has no TMDB query behind it. Drop the filters it cannot apply, so that a saved view
+        // from another source still runs. Other sources have no use for Hide Watched.
+        if source.isFilmList {
+            copy.filters.keywordID = nil
+            copy.filters.originCountry = nil
+            copy.filters.originalLanguage = nil
+            copy.filters.minRuntime = nil
+            copy.filters.maxRuntime = nil
+            copy.filters.freeOnly = false
+            copy.showWatched = false
+        } else {
+            copy.filters.hideWatched = false
         }
         copy.searchText = text
         return copy

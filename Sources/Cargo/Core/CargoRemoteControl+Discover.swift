@@ -17,7 +17,7 @@ extension CargoRemoteController {
         }
         let savedKeys = Set(coordinator.state.imdbLiteBookmarks.map(\.title.id))
         // Discover hides watched and Not Interested titles. Text search shows everything.
-        // A film list always shows every film, watched ones too.
+        // A film list shows every film, watched ones too, unless the query hides them.
         let isFilmList = if case .filmList = query.source { true } else { false }
         let context: CargoTitleVisibility.Context = query.searchText.isEmpty && !isFilmList ? .discover : .search
         let index = titleStateIndex(clientID: clientID)
@@ -36,7 +36,10 @@ extension CargoRemoteController {
             }
         }()
         func visible(_ hits: [CargoIMDbLiteSearchHit]) -> [CargoIMDbLiteSearchHit] {
-            let hits = followedTMDBIDs.isEmpty ? hits : hits.filter { !followedTMDBIDs.contains($0.tmdbID) }
+            var hits = followedTMDBIDs.isEmpty ? hits : hits.filter { !followedTMDBIDs.contains($0.tmdbID) }
+            if query.filters.hideWatched {
+                hits = hits.filter { hit in hit.ref.map { !index.state(for: $0).isWatched } ?? true }
+            }
             return titleVisibility(
                 CargoDiscoverPlan.hiding(
                     imdbLiteLibraryStatus(hits, clientID: clientID), filters: query.filters, savedKeys: savedKeys
@@ -88,8 +91,12 @@ extension CargoRemoteController {
             }
         case .local(let list):
             let (entries, cachedAt) = try await discoverEntries(for: list)
-            let genreNames = query.filters.genreID == nil ? [:] : await discoverGenreNames()
-            let filtered = CargoDiscoverPlan.filterLocal(entries, query: query, genreNamesByID: genreNames)
+            // A film list filters on TMDB genre IDs, so it needs no genre names.
+            let genreNames = query.filters.genreID == nil || query.source.isFilmList ? [:] : await discoverGenreNames()
+            var filtered = CargoDiscoverPlan.filterLocal(entries, query: query, genreNamesByID: genreNames)
+            if query.source.isFilmList {
+                filtered = CargoDiscoverPlan.sortFilmList(filtered, by: query.filters.sortBy)
+            }
             return CargoDiscoverPlan.page(visible(filtered.map(\.hit)), number: query.page, cachedAt: cachedAt)
         }
     }
@@ -128,8 +135,7 @@ extension CargoRemoteController {
         case .empty:
             return ([], nil)
         case .filmList(let list):
-            let hits = coordinator.filmListService.discoverHits(for: list)
-            return (hits.map { CargoDiscoverListEntry(hit: $0, genreNames: nil) }, nil)
+            return (coordinator.filmListService.discoverEntries(for: list), nil)
         case .chart(let chart):
             if coordinator.needsChillVerification {
                 await coordinator.verifyChillConnection()

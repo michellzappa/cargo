@@ -665,6 +665,8 @@ struct CargoLibraryView: View {
     @AppStorage("cargo.library.videoSort") private var videoSort = CargoVideoShelfSort.newest.rawValue
     @State private var check: CargoLibraryCheck?
     @State private var filmList: CargoFilmList?
+    /// The film list's own order. A sort choice turns it off, a new film list turns it on again.
+    @State private var listOrder = true
     /// The folder open inside a shelf (#210), "" for the shelf root. It resets when the scope changes.
     @State private var folderPath = ""
     @State private var viewMode: CargoMediaViewMode = .posters
@@ -707,7 +709,9 @@ struct CargoLibraryView: View {
         let leavingIDs = Set(leaving.map(\.id))
         let betterIDs = Set(snapshot.qualityUpgradeIDs ?? [])
         // Hide Watched and the Show Only check are the shared Library filter (`CargoLibraryFilter`), as on the Mac.
-        let filter = CargoLibraryFilter(hideWatched: hideWatched, check: check, list: filmList)
+        let filter = CargoLibraryFilter(
+            hideWatched: hideWatched, check: check, list: filmList, listOrder: listOrder
+        )
         let listRank = filmList.map { snapshot.filmListRankByItemID($0) } ?? [:]
         let listItemIDs = Set(listRank.keys)
         let items = snapshot.visibleLibrary.filter { item in
@@ -727,14 +731,39 @@ struct CargoLibraryView: View {
                 CargoTitleVisibility.showsWhenHidingWatched(item, snapshot: snapshot)
             }
         }
-        // The title that leaves first comes first. A film list is in list order.
-        if check == .leavingSoon || filmList != nil {
-            return filter.ordered(items, id: \.id, leavingSoon: leaving, listRank: listRank)
+        let sorted = if let shelfSort = selectedShelf?.sort {
+            shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
+        } else {
+            sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
         }
-        if let shelfSort = selectedShelf?.sort {
-            return shelfSort.ordered(items, added: \.addedAt, title: \.title, year: { $0.year ?? $0.metadata?.year })
-        }
-        return sort.ordered(items, date: { $0.addedAt }, title: { $0.title })
+        // Under Leaving Soon the title that leaves first comes first. A film list is in list order until a sort
+        // is chosen.
+        return filter.ordered(sorted, id: \.id, leavingSoon: leaving, listRank: listRank)
+    }
+
+    /// The sort picker's value. Nil while a film list is in its own order.
+    private var sortChoice: Binding<CargoListSort?> {
+        Binding(
+            get: { filmList != nil && listOrder ? nil : sort },
+            set: { next in
+                if let next { sort = next }
+                listOrder = next == nil
+            }
+        )
+    }
+
+    /// The shelf sort picker's value. Nil while a film list is in its own order; `.some(nil)` is Library Default.
+    private func shelfSortChoice(_ shelf: CargoShelf) -> Binding<CargoShelfSort??> {
+        Binding(
+            get: { filmList != nil && listOrder ? nil : .some(shelf.sort) },
+            set: { choice in
+                listOrder = choice == nil
+                guard let next = choice, next != shelf.sort else { return }
+                var changed = shelf
+                changed.sort = next
+                Task { await model.execute(.saveShelf(changed)) }
+            }
+        )
     }
 
     private var offeredFilmLists: [CargoFilmList] { (model.snapshot?.filmLists ?? []).map(\.list) }
@@ -915,22 +944,23 @@ struct CargoLibraryView: View {
                     let hasFilter = check != nil || hideWatched || filmList != nil
                     Menu {
                         if let shelf = selectedShelf {
-                            Picker("Sort Shelf by", selection: Binding(
-                                get: { shelf.sort },
-                                set: { next in
-                                    var changed = shelf
-                                    changed.sort = next
-                                    Task { await model.execute(.saveShelf(changed)) }
+                            Picker("Sort Shelf by", selection: shelfSortChoice(shelf)) {
+                                if let filmList {
+                                    Text(filmList.orderTitle).tag(CargoShelfSort??.none)
                                 }
-                            )) {
-                                Text("Library Default").tag(CargoShelfSort?.none)
-                                ForEach(CargoShelfSort.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                                Text("Library Default").tag(CargoShelfSort??.some(nil))
+                                ForEach(CargoShelfSort.allCases, id: \.self) {
+                                    Text($0.label).tag(CargoShelfSort??.some($0))
+                                }
                             }
                             .disabled(!model.isConnected)
                         } else {
-                            Picker("Sort by", selection: $sort) {
+                            Picker("Sort by", selection: sortChoice) {
+                                if let filmList {
+                                    Text(filmList.orderTitle).tag(CargoListSort?.none)
+                                }
                                 ForEach(CargoListSort.allCases) { option in
-                                    Text(option.label).tag(option)
+                                    Text(option.label).tag(Optional(option))
                                 }
                             }
                         }
@@ -983,6 +1013,7 @@ struct CargoLibraryView: View {
                 validateSelectedFilter()
             }
             .onChange(of: scope) { _, _ in folderPath = "" }
+            .onChange(of: filmList) { _, _ in listOrder = true }
             .sheet(item: $selectedDetail) { detail in
                 CargoTitleDetailView(detail: detail) { action in
                     if case .subscribeSeries(let imdbID, let tmdbID, let title, let year) = action {

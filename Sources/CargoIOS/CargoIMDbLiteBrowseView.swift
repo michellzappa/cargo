@@ -441,18 +441,20 @@ struct CargoIMDbLiteBrowseView: View {
                     Text(genre.name).tag(Int?.some(genre.id))
                 }
             }
-            Menu("Keyword") {
-                if let keywordID = browser.filters.keywordID {
-                    Text(browser.keywordName ?? "Keyword #\(keywordID)")
-                }
-                Button("Search Keyword…") {
-                    keywordInput = browser.keywordName ?? ""
-                    showKeywordPrompt = true
-                }
-                if browser.filters.keywordID != nil {
-                    Button("Clear Keyword", role: .destructive) {
-                        browser.setKeyword(id: nil, name: nil)
-                        filtersChanged()
+            if !browser.isFilmList {
+                Menu("Keyword") {
+                    if let keywordID = browser.filters.keywordID {
+                        Text(browser.keywordName ?? "Keyword #\(keywordID)")
+                    }
+                    Button("Search Keyword…") {
+                        keywordInput = browser.keywordName ?? ""
+                        showKeywordPrompt = true
+                    }
+                    if browser.filters.keywordID != nil {
+                        Button("Clear Keyword", role: .destructive) {
+                            browser.setKeyword(id: nil, name: nil)
+                            filtersChanged()
+                        }
                     }
                 }
             }
@@ -468,16 +470,18 @@ struct CargoIMDbLiteBrowseView: View {
                     Text(preset.title).tag(CargoDiscoverYearPreset?.some(preset))
                 }
             }
-            Picker("Runtime", selection: Binding(
-                get: { browser.runtimePreset },
-                set: { preset in
-                    guard let preset else { return }
-                    browser.setRuntime(preset)
-                    filtersChanged()
-                }
-            )) {
-                ForEach(CargoDiscoverRuntimePreset.allCases, id: \.self) { preset in
-                    Text(preset.title).tag(CargoDiscoverRuntimePreset?.some(preset))
+            if !browser.isFilmList {
+                Picker("Runtime", selection: Binding(
+                    get: { browser.runtimePreset },
+                    set: { preset in
+                        guard let preset else { return }
+                        browser.setRuntime(preset)
+                        filtersChanged()
+                    }
+                )) {
+                    ForEach(CargoDiscoverRuntimePreset.allCases, id: \.self) { preset in
+                        Text(preset.title).tag(CargoDiscoverRuntimePreset?.some(preset))
+                    }
                 }
             }
             Picker("Minimum rating", selection: Binding(
@@ -491,28 +495,30 @@ struct CargoIMDbLiteBrowseView: View {
                     Text(rating.map { "\(Int($0))+" } ?? "Any rating").tag(rating)
                 }
             }
-            Picker("Language", selection: Binding(
-                get: { browser.filters.originalLanguage },
-                set: { code in
-                    browser.setOriginalLanguage(code)
-                    filtersChanged()
+            if !browser.isFilmList {
+                Picker("Language", selection: Binding(
+                    get: { browser.filters.originalLanguage },
+                    set: { code in
+                        browser.setOriginalLanguage(code)
+                        filtersChanged()
+                    }
+                )) {
+                    Text("Any language").tag(String?.none)
+                    ForEach(CargoDiscoverBrowser.languageChoices) { option in
+                        Text(option.name).tag(String?.some(option.code))
+                    }
                 }
-            )) {
-                Text("Any language").tag(String?.none)
-                ForEach(CargoDiscoverBrowser.languageChoices) { option in
-                    Text(option.name).tag(String?.some(option.code))
-                }
-            }
-            Picker("Country", selection: Binding(
-                get: { browser.filters.originCountry },
-                set: { code in
-                    browser.setOriginCountry(code)
-                    filtersChanged()
-                }
-            )) {
-                Text("Any country").tag(String?.none)
-                ForEach(CargoDiscoverBrowser.countryChoices) { option in
-                    Text(option.name).tag(String?.some(option.code))
+                Picker("Country", selection: Binding(
+                    get: { browser.filters.originCountry },
+                    set: { code in
+                        browser.setOriginCountry(code)
+                        filtersChanged()
+                    }
+                )) {
+                    Text("Any country").tag(String?.none)
+                    ForEach(CargoDiscoverBrowser.countryChoices) { option in
+                        Text(option.name).tag(String?.some(option.code))
+                    }
                 }
             }
             Picker("Sort", selection: Binding(
@@ -522,15 +528,17 @@ struct CargoIMDbLiteBrowseView: View {
                     filtersChanged()
                 }
             )) {
-                Text("Default").tag(CargoDiscoverSort?.none)
+                Text(browser.defaultSortTitle).tag(CargoDiscoverSort?.none)
                 ForEach(CargoDiscoverSort.allCases) { option in
                     Text(option.title).tag(CargoDiscoverSort?.some(option))
                 }
             }
-            Toggle("Free to watch", isOn: Binding(
-                get: { browser.filters.freeOnly },
-                set: { browser.setFreeOnly($0); filtersChanged() }
-            ))
+            if !browser.isFilmList {
+                Toggle("Free to watch", isOn: Binding(
+                    get: { browser.filters.freeOnly },
+                    set: { browser.setFreeOnly($0); filtersChanged() }
+                ))
+            }
             Toggle("Hide titles in Library", isOn: Binding(
                 get: { browser.filters.hideInLibrary },
                 set: { browser.setHideInLibrary($0); filtersChanged() }
@@ -539,10 +547,17 @@ struct CargoIMDbLiteBrowseView: View {
                 get: { browser.filters.hideOnWatchlist },
                 set: { browser.setHideOnWatchlist($0); filtersChanged() }
             ))
-            Toggle("Show Watched", isOn: Binding(
-                get: { browser.showWatched },
-                set: { browser.setShowWatched($0); filtersChanged() }
-            ))
+            if browser.isFilmList {
+                Toggle("Hide Watched", isOn: Binding(
+                    get: { browser.filters.hideWatched },
+                    set: { browser.setHideWatched($0); filtersChanged() }
+                ))
+            } else {
+                Toggle("Show Watched", isOn: Binding(
+                    get: { browser.showWatched },
+                    set: { browser.setShowWatched($0); filtersChanged() }
+                ))
+            }
             Section {
                 Button("Save Current View…", systemImage: "bookmark") {
                     saveViewName = browser.heading
@@ -1147,8 +1162,9 @@ struct CargoIMDbLiteBrowseView: View {
     /// The shared visibility rule on the loaded list. A text search shows everything. The state is live,
     /// so a title that leaves Discover goes at once and returns after Undo.
     private var visibleHits: [CargoIMDbLiteSearchHit] {
-        guard browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return hits }
-        return hits.filter { model.isVisibleInDiscover($0, showWatched: browser.showWatched) }
+        let results = hits.filter { !browser.hidesWatched(model.titleState(for: $0.personalTitle)) }
+        guard browser.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return results }
+        return results.filter { model.isVisibleInDiscover($0, showWatched: browser.showWatched) }
     }
 
     private func subtitle(for hit: CargoIMDbLiteSearchHit) -> String {

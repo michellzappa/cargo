@@ -62,10 +62,11 @@ enum CargoMCP {
             "max_runtime": ["type": "integer", "minimum": 1, "description": "Maximum runtime in minutes."],
             "min_rating": ["type": "number", "minimum": 0, "maximum": 10, "description": "Minimum TMDB rating."],
             "free": ["type": "boolean", "description": "Limit to titles available free to watch in the resident's region."],
-            "sort": ["type": "string", "enum": ["popularity", "rating", "newest", "oldest"], "description": "Result sort order."],
+            "sort": ["type": "string", "enum": ["popularity", "rating", "newest", "oldest"], "description": "Result sort order. A film list keeps its own order without it."],
             "hide_library": ["type": "boolean", "description": "Hide titles already in the Library."],
             "hide_watchlist": ["type": "boolean", "description": "Hide titles on the Watchlist."],
-            "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden."],
+            "show_watched": ["type": "boolean", "description": "Bring watched titles back. Not Interested titles stay hidden. Not for a film list."],
+            "hide_watched": ["type": "boolean", "description": "Film lists only: hide watched films."],
             "search": ["type": "string", "description": "Narrow the list by title."]
         ]
         if includePage {
@@ -94,6 +95,7 @@ enum CargoMCP {
         if input["hide_library"] as? Bool == true { args.append("--hide-library") }
         if input["hide_watchlist"] as? Bool == true { args.append("--hide-watchlist") }
         if input["show_watched"] as? Bool == true { args.append("--show-watched") }
+        if input["hide_watched"] as? Bool == true { args.append("--hide-watched") }
         return args
     }
 
@@ -213,7 +215,7 @@ enum CargoMCP {
         ),
         Tool(
             name: "cargo_discover",
-            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, on my services, free to watch, personal For You mix, TV premieres, on the air, returning from your library, a Chill chart, TMDB collection or film list (list:criterion, list:letterboxd500, list:imdbTop250) for movies, a streamer, genre, company, person, TV network, or extension catalog), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything.",
+            description: "Browse one Discover list of Movies or TV from the resident. Pick a source (trending, new, top rated, on my services, free to watch, personal For You mix, TV premieres, on the air, returning from your library, a Chill chart, TMDB collection or film list (list:criterion, list:letterboxd500, list:imdbTop250) for movies, a streamer, genre, company, person, TV network, or extension catalog), add filters, or search inside the kind. Returns titles with Library and Watchlist status. Hides watched and Not Interested titles unless show_watched is set; a search shows everything. A film list shows every film in list order. It takes genre, from, to, min_rating, sort, search, hide_library, hide_watchlist and hide_watched only.",
             properties: discoverQueryProperties(includePage: true),
             required: [],
             arguments: { input in ["discover"] + discoverQueryArguments(from: input) }
