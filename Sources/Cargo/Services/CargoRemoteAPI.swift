@@ -577,6 +577,9 @@ final class CargoRemoteAPIRouter {
         case "/v1/screens/wake":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try await postScreenWake(request, requestID: requestID)
+        case "/v1/screens/sleep":
+            guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
+            return try await postScreenSleep(request, requestID: requestID)
         case "/v1/players/state":
             guard request.method == "POST" else { throw CargoRemoteAPIError.methodNotAllowed }
             return try postPlayerState(request, requestID: requestID, clientID: clientID)
@@ -1751,6 +1754,22 @@ final class CargoRemoteAPIRouter {
     }
 
     private func postScreenWake(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        let (screen, waker, target) = try linkedScreen(request)
+        wakeStartedAt[screen.id] = Date()
+        let outcome = await waker.wake(target, screenName: screen.name)
+        return try screenAnswer(outcome, screen: screen, target: target, requestID: requestID)
+    }
+
+    private func postScreenSleep(_ request: CargoAPIRequest, requestID: String) async throws -> CargoAPIResponse {
+        let (screen, waker, target) = try linkedScreen(request)
+        // A play command after this must wake the TV at once.
+        wakeStartedAt[screen.id] = nil
+        let outcome = await waker.sleep(target, screenName: screen.name)
+        return try screenAnswer(outcome, screen: screen, target: target, requestID: requestID)
+    }
+
+    /// The screen in the request body and the Apple TV that is linked to it.
+    private func linkedScreen(_ request: CargoAPIRequest) throws -> (CargoKnownScreen, any CargoScreenWaking, CargoWakeTarget) {
         struct Body: Decodable { let target: UUID }
         guard request.body.count <= 1024, let body = try? decoder.decode(Body.self, from: request.body) else {
             throw CargoRemoteAPIError.badRequest("Expected a JSON body with a target screen ID.")
@@ -1761,8 +1780,12 @@ final class CargoRemoteAPIRouter {
         guard let waker, let target = screen.wakeTarget(devices: waker.wakeDevices) else {
             throw CargoRemoteAPIError.playerTargetNotLinked(screen.name)
         }
-        wakeStartedAt[screen.id] = Date()
-        let outcome = await waker.wake(target, screenName: screen.name)
+        return (screen, waker, target)
+    }
+
+    private func screenAnswer(
+        _ outcome: CargoWakeOutcome, screen: CargoKnownScreen, target: CargoWakeTarget, requestID: String
+    ) throws -> CargoAPIResponse {
         guard outcome.succeeded else { throw CargoRemoteAPIError.commandFailed(outcome.message) }
         return success(CargoScreenWakeResult(screenID: screen.id, screenName: screen.name, appleTV: target.deviceName, message: outcome.message), requestID: requestID)
     }

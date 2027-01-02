@@ -154,6 +154,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | Play a title on a Cargo screen | ✓ | ✓ | – | ✓ | The Mac sends movies from the title card and episodes from the episode rows of the title page (#74). cargoctl player play and cargo_player take a title name or key; a series plays its next unwatched episode at its resume point (CargoNextUp). A name with more than one match returns the candidates. cargo#301 |
 | Handoff: move a playing title to another screen | ✓ | ✓ | – | ✓ |  |
 | Wake an Apple TV and open Cargo on it | ✓ | – | – | ✓ | A play command to an offline screen wakes it. |
+| Put an Apple TV to sleep | – | – | – | ✓ | The TV turns off with it. Casa uses the same route, /v1/screens/sleep. |
 | Tell the controller when a command is not picked up | ✓ | ✓ | – | ✓ | The resident keeps a receipt per command. iPhone and Mac show '<screen> did not respond' as a toast. cargoctl players commands and cargo_player_commands list the receipts. |
 | iPhone as a screen that others control | ✓ | ✓ | – | ✓ | cargo#65 |
 | Profiles on Apple TV | – | – | – | – | Not planned (cargo#175): one household. tvOS profiles have no effect. cargo#175 |

@@ -63,6 +63,7 @@ final class RemoteRouteContractTests: XCTestCase {
         Row("/v1/players"),
         Row("/v1/screens"),
         Row("/v1/screens/wake"),
+        Row("/v1/screens/sleep"),
         Row("/v1/players/state"),
         Row("/v1/players/state/withdraw"),
         Row("/v1/players/commands"),

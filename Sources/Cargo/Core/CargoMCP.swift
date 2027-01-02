@@ -1272,6 +1272,20 @@ enum CargoMCP {
             }
         ),
         Tool(
+            name: "cargo_sleep",
+            description: "Put a screen's Apple TV to sleep over Companion. The TV turns off with it. Takes a screen name or ID from cargo_screens.",
+            properties: [
+                "screen": ["type": "string", "description": "Screen name or ID from cargo_screens."]
+            ],
+            required: ["screen"],
+            arguments: { input in
+                guard let screen = input["screen"] as? String, !screen.isEmpty else {
+                    throw InvalidArguments(message: "screen is required.")
+                }
+                return ["sleep", screen]
+            }
+        ),
+        Tool(
             name: "cargo_state",
             description: "The resident's whole snapshot, including the latest Chill search results. Large; prefer cargo_list.",
             properties: [:],

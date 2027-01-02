@@ -213,6 +213,8 @@ enum CargoCLI {
       pairing approve <code>   let that screen join. pairing deny <code> turns it away.
       screens                  the Apple TV screens Cargo knows: online state and the Apple TV that wakes each
       wake <screen-name-or-id> wake the screen's Apple TV over Companion and open Cargo on it
+      sleep <screen-name-or-id>
+                               put the screen's Apple TV to sleep. The TV turns off with it.
       search-releases <query>  search Chill through the resident
       get <title-key> [--season <n> [--episode <n>]] [--pick <n>] [--confirm] [--force]
                                find releases for a title (IMDb ID or typed TMDB key), best first. Without --confirm
@@ -548,7 +550,9 @@ enum CargoCLI {
         case "screens":
             return filtered(try await residentData(path: "/v1/screens"), options: options)
         case "wake":
-            return try await wake(Array(arguments.dropFirst()))
+            return try await screenPower("wake", Array(arguments.dropFirst()))
+        case "sleep":
+            return try await screenPower("sleep", Array(arguments.dropFirst()))
         case "trivia":
             return try await trivia(Array(arguments.dropFirst()))
         case "connections":
@@ -1646,9 +1650,10 @@ enum CargoCLI {
         return try await residentData(path: "/v1/pairing/\(action)", method: "POST", body: body)
     }
 
-    private static func wake(_ arguments: [String]) async throws -> Any {
+    /// `action` is wake or sleep.
+    private static func screenPower(_ action: String, _ arguments: [String]) async throws -> Any {
         guard arguments.count == 1 else {
-            throw Failure(message: "Use cargoctl wake <screen-name-or-id>. Run cargoctl screens for the names.")
+            throw Failure(message: "Use cargoctl \(action) <screen-name-or-id>. Run cargoctl screens for the names.")
         }
         guard let screens = try await residentData(path: "/v1/screens") as? [[String: Any]] else {
             throw Failure(message: "The resident API returned unexpected screen data.")
@@ -1669,7 +1674,7 @@ enum CargoCLI {
             throw Failure(message: "No known screen is named \(value).\(names.isEmpty ? "" : " Known: \(names).")")
         }
         let body = try JSONSerialization.data(withJSONObject: ["target": target.id.uuidString])
-        return try await residentData(path: "/v1/screens/wake", method: "POST", body: body)
+        return try await residentData(path: "/v1/screens/\(action)", method: "POST", body: body)
     }
 
     /// A screen ID, or the name of a connected client (case-insensitive).
