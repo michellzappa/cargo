@@ -455,6 +455,15 @@ one full screen cover, so a new session never closes the player. Apple TV
 shows no connection toast over the video: a control outage does not stop a
 stream, and any resident answer clears a stale warning.
 
+Key frames come from the container index (`CargoContainerIndex`: MP4 `moov`
+tables, Matroska `Cues`), and from an ffprobe packet scan only when that returns
+nil. The reader must give what ffprobe gives, so two rules hold. A Matroska
+`Cues` entry is a segment cut only after its block shows an IDR, an H.264
+recovery point or an HEVC random access picture (`Cues` also lists open-GOP I
+frames). `Cues` has no packet numbers, so `packetCount` counts the blocks of one
+segment when ffmpeg makes it (`Segment.blocks`). A change to the reader needs a
+comparison with ffprobe on the real library, not only on files that ffmpeg made.
+
 `CargoKeyframePrescan` fills the key-frame index cache of `CargoVODHLS`
 before the first play. The index lives in `<libraryRoot>/.cargo-cache/vod-index`
 and is not there when the library volume is not mounted. After each library scan the coordinator sends every

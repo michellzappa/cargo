@@ -5,8 +5,9 @@ import OSLog
 // Scans the key frames of library files before anyone plays them.
 //
 // A file whose H.264 video Cargo copies into HLS (MKV and the like) needs a
-// key-frame index for a seekable first play (`CargoVODHLS`). The scan of a
-// large file takes close to a minute, and the first play waits only
+// key-frame index for a seekable first play (`CargoVODHLS`). The index comes
+// from the container (`CargoContainerIndex`). A file without a usable one needs
+// a full ffprobe scan, which reads every byte, and the first play waits only
 // `CargoVODHLS.scanBudget`. This pass fills the index cache in the background:
 // after each library scan, newest titles first, one file at a time. It skips a
 // file with a cached index and a file that does not need one. It waits while

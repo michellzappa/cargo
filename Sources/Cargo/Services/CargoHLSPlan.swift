@@ -30,6 +30,11 @@ struct CargoHLSPlan: Equatable, Sendable {
     /// A tail shorter than this joins the segment before it.
     private static let minimumTail = 1.0
 
+    struct BlockSpan: Equatable, Sendable {
+        let from: CargoVODKeyframe
+        let to: CargoVODKeyframe
+    }
+
     /// One segment of a key frame layout.
     struct Segment: Equatable, Sendable {
         /// Playlist time of the segment start. Segment 0 starts at 0.
@@ -40,8 +45,12 @@ struct CargoHLSPlan: Equatable, Sendable {
         let seekTime: Double
         /// Length of the media in the segment, in source seconds.
         let mediaLength: Double
-        /// Number of video packets in the segment. `nil` for the last one.
-        let packetCount: Int?
+        /// Number of video packets in the segment. `nil` for the last one, and
+        /// until `blocks` is counted.
+        var packetCount: Int?
+        /// The two Matroska key frames around the segment, whose packets are
+        /// counted when ffmpeg makes it. `nil` when `packetCount` is known.
+        var blocks: BlockSpan? = nil
     }
 
     let duration: Double

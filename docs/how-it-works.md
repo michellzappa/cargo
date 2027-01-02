@@ -2,13 +2,14 @@
 owns:
   - Sources/Cargo/Services/CargoHLSPlan.swift
   - Sources/Cargo/Services/CargoVODHLS.swift
+  - Sources/Cargo/Services/CargoContainerIndex.swift
   - Sources/Cargo/Services/TheaterMediaEngine.swift
   - Sources/Cargo/Services/CargoPlaybackService.swift
   - Sources/Cargo/Models/TheaterModels.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoStreamPlan.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoHLSVariant.swift
   - Packages/CargoRemoteKit/Sources/CargoRemoteKit/CargoSegmentCut.swift
-verified: 2027-01-01
+verified: 2027-01-02
 ---
 
 # How Cargo works
@@ -85,13 +86,15 @@ The resident reads the first video stream and the first audio stream with `ffpro
 | Mode | What the resident does |
 |---|---|
 | `direct` | Sends the file as it is, with byte ranges. No `ffmpeg`. |
-| `vod-hls` | Copies the H.264 video into MPEG-TS HLS segments. Cargo scans the key frames once, then publishes one finished playlist, so the scrub bar and seeking work. |
-| `vod-hls-fmp4` | Copies the HEVC video into fragmented MP4 HLS segments, tagged `hvc1`, with one init segment. Same key frame scan and finished playlist as `vod-hls`. AVPlayer does not play HEVC from MPEG-TS. When AC-3 or E-AC-3 audio starts after the first segment, the segments before it have no audio track, and the first segment with audio writes the init segment. |
-| `vod-hls-dovi` | Copies HEVC with its Dolby Vision record into fragmented MP4 HLS segments. Profile 5 is tagged `dvh1`. Profile 8 stays `hvc1`, so a screen that shows only HDR10, SDR or HLG still plays the base layer. Same key frame scan and finished playlist as `vod-hls`. When AC-3 or E-AC-3 audio starts after the first segment, the segments before it have no audio track, and the first segment with audio writes the init segment. |
-| `hls` | Copies H.264, but `ffmpeg` writes its own playlist. This is the fallback for H.264 when the key frame scan fails or takes more than 40 seconds. |
-| `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. HEVC and Dolby Vision fall back to it when the key frame scan fails. |
+| `vod-hls` | Copies the H.264 video into MPEG-TS HLS segments. Cargo reads the key frames once, then publishes one finished playlist, so the scrub bar and seeking work. |
+| `vod-hls-fmp4` | Copies the HEVC video into fragmented MP4 HLS segments, tagged `hvc1`, with one init segment. Same key frames and finished playlist as `vod-hls`. AVPlayer does not play HEVC from MPEG-TS. When AC-3 or E-AC-3 audio starts after the first segment, the segments before it have no audio track, and the first segment with audio writes the init segment. |
+| `vod-hls-dovi` | Copies HEVC with its Dolby Vision record into fragmented MP4 HLS segments. Profile 5 is tagged `dvh1`. Profile 8 stays `hvc1`, so a screen that shows only HDR10, SDR or HLG still plays the base layer. Same key frames and finished playlist as `vod-hls`. When AC-3 or E-AC-3 audio starts after the first segment, the segments before it have no audio track, and the first segment with audio writes the init segment. |
+| `hls` | Copies H.264, but `ffmpeg` writes its own playlist. This is the fallback for H.264 when Cargo cannot get the key frames in 40 seconds. |
+| `transcode` | Re-encodes the video to H.264 in 4-second HLS segments, using VideoToolbox and falling back to `libx264`. HEVC and Dolby Vision fall back to it when Cargo cannot get the key frames. |
 
 `hls` and `transcode` run one `ffmpeg` for the whole file. When no screen asks for that stream for 60 seconds, Cargo suspends the run, and the next request lets it go on. A request that waits for the first segment counts as a request the whole time. So a player that dies without closing does not leave a conversion running.
+
+Cargo takes the key frames from the index inside the file: the sample tables of an MP4 or the `Cues` of an MKV. It reads a small part of the file, not all of it. In an MKV it also checks that each segment starts where a decoder can start. When a file has no index that Cargo can use (MPEG-TS, a damaged file), `ffprobe` reads every video packet instead, which takes as long as reading the whole file.
 
 In `vod-hls`, `vod-hls-fmp4` and `vod-hls-dovi` each segment is its own `ffmpeg` run. The video runs from one key frame to the next. Copied audio is cut half an audio packet before each key frame, on a half millisecond, and the end of one segment is the start of the next, so each audio packet lands in exactly one segment. `CargoSegmentCut` in CargoRemoteKit holds this rule. The video packet limit is a bit-stream filter, not `-frames:v`: with `-frames:v`, `ffmpeg` stops the output at the end of the last video frame and drops the audio packets that cross the next key frame. Encoded audio (AAC stereo) starts at the key frame and stops at the next one. Each run adds one AAC priming frame (about 21 ms) before the segment start, and the timestamps account for it. Each run drops the chapters of the source (`-map_chapters -1`): in fragmented MP4 they would become a text track in the init segment, and AVPlayer rejects it with `-12862`.
 
